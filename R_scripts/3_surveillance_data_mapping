@@ -1,9 +1,12 @@
 ## ========================================================================== ##
 ### ------------------------- VIRUS LEVEL SUMMARY ---------------------------###
 
-data_surv_single <- read.csv("data/data_surv_single_20251028.csv", stringsAsFactors = FALSE)
-
+data_surv_single <- read.csv("data/data_surv_single_20260802.csv", stringsAsFactors = FALSE)
 library(dplyr)
+
+# **FILTER OUT LOW QUALITY STUDIES**
+data_surv_single <- data_surv_single %>%
+  filter(study_quality != "Low")
 
 # Summarize data at virus level
 virus_summary <- data_surv_single %>%
@@ -20,12 +23,10 @@ virus_summary <- data_surv_single %>%
   ) %>%
   arrange(desc(total_sample_size))
 
-
 # View the summary
 print(virus_summary)
 
 ## -------------------------- PREPARING DATASETS ---------------------------- ##
-
 # 1. Clean data
 data_surv_single <- data_surv_single %>%
   mutate(
@@ -33,12 +34,12 @@ data_surv_single <- data_surv_single %>%
     province = trimws(province)
   )
 
-# 2. Calculate virus prevalence 
+# 2. Calculate virus prevalence
 virus_freq <- data_surv_single %>%
   count(virus, name = "n") %>%
   mutate(freq = n / nrow(data_surv_single))
 
-# 3. Identify viruses below threshold 
+# 3. Identify viruses below threshold
 low_freq_viruses <- virus_freq %>%
   filter(freq < 0.01) %>%
   pull(virus)
@@ -66,14 +67,12 @@ surv_df <- data_surv_single %>%
   )
 
 ## ----------------- creating datasets for meta-analysis -------------------- ##
-
 library(dplyr)
-
-columns_to_keep <- c("pub_ID", "region", "province", "pig_type", "health_status", 
+columns_to_keep <- c("pub_ID", "region", "province", "pig_type", "health_status",
                      "sample_type", "sampling_year", "positive_sample", "season",
-                     "subtype_strain", "strain_detail", "sample_size", "diag_test", 
-                     "diag_test_details", "co.infection", "farm_size", "vaccination", 
-                     "independent_sample", "remarks")
+                     "subtype_strain", "strain_detail", "sample_size", "diag_test",
+                     "diag_test_details", "co.infection", "farm_size", "vaccination",
+                     "independent_sample", "remarks", "study_quality")
 
 # Get unique combinations of diag_type and virus
 unique_combos <- data_surv_single %>%
@@ -103,7 +102,7 @@ for (i in seq_len(nrow(unique_combos))) {
         select(all_of(columns_to_keep))
       
       # Create clean object name: df_diag_virus_subtype
-      object_name <- paste0("df_", 
+      object_name <- paste0("df_",
                             gsub("[^A-Za-z0-9]+", "_", diag_val), "_",
                             gsub("[^A-Za-z0-9]+", "_", virus_val), "_",
                             gsub("[^A-Za-z0-9]+", "_", subtype))
@@ -118,7 +117,7 @@ for (i in seq_len(nrow(unique_combos))) {
       filter(diag_type == diag_val, virus == virus_val) %>%
       select(all_of(columns_to_keep))
     
-    object_name <- paste0("df_", 
+    object_name <- paste0("df_",
                           gsub("[^A-Za-z0-9]+", "_", diag_val), "_",
                           gsub("[^A-Za-z0-9]+", "_", virus_val))
     
