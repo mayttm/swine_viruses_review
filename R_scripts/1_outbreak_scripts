@@ -1,5 +1,6 @@
 #setwd("C:/Users/thongthum.t/OneDrive - University of Florida/Projects/Systematic_Review_Viruses/3_data_analysis/")
-setwd("C:/Users/mmayy/OneDrive - University of Florida/Projects/Systematic_Review_Viruses/3_data_analysis")
+setwd("C:/Users/mmayy/OneDrive - University of Florida/Projects/Systematic_Review_Viruses/3_data_analysis/working_scripts_20261126")
+for (d in c("figures", "output", "arcgis/gis_data")) dir.create(d, recursive = TRUE, showWarnings = FALSE)
 
 #install.packages("meta")
 #install.packages("corrr")
@@ -10,8 +11,8 @@ setwd("C:/Users/mmayy/OneDrive - University of Florida/Projects/Systematic_Revie
 ###------------------------------ OUTBREAK DATA -----------------------------###
 
 ##------ descriptive summary ------##
-data_outb_single_sum <- read.csv("data/data_outb_single_summary.csv", stringsAsFactors = FALSE)
-data_outb_single <- read.csv("data/data_outb_single.csv", stringsAsFactors = FALSE)
+data_outb_single_sum <- read.csv("data/data_outb_summary_all.csv", stringsAsFactors = FALSE)
+data_outb_single <- read.csv("data/data_outb_all.csv", stringsAsFactors = FALSE)
 
 library(dplyr)
 library(tidyr)
@@ -173,7 +174,7 @@ pathogen_sero_colors <- pathogen_colors
 ################################################################################
 
 # Load the data
-data <- read.csv("data/data_outb_single_summary.csv", stringsAsFactors = FALSE)
+data <- read.csv("data/data_outb_summary_all.csv", stringsAsFactors = FALSE)
 
 # Display basic structure
 cat("====== DATA STRUCTURE ======\n")
@@ -203,7 +204,7 @@ print(missing_summary)
 data_clean <- data
 
 # -------- MAIN VIRUS --------
-specified_viruses <- c("PEDV", "PCLV", "PoRV", "ASFV", "GETV", "IAV", "MRV2", "PHEV", "PKoV", "PRRSV", "PRV")
+specified_viruses <- c("PEDV", "PCLV", "PoRV", "ASFV", "GETV", "IAV", "MRV2", "PHEV", "PKoV", "PRRSV", "PRV", "PDCoV", "PCV2", "PCV4")
 
 if("main_virus" %in% colnames(data_clean)) {
   data_clean <- data_clean %>%
@@ -256,7 +257,7 @@ if("pig_type" %in% colnames(data_clean)) {
 
 # -------- SAMPLE TYPE --------
 sample_cols <- grep("^sample_", colnames(data_clean), value = TRUE)
-sample_cols <- sample_cols[!sample_cols %in% c("sample_healthy", "sample_diseased", "sample_type", "sample_size")]
+sample_cols <- sample_cols[!sample_cols %in% c("sample_healthy", "sample_diseased", "sample_type", "sample_size", "sample_independence")]
 cat("\n====== SAMPLE TYPE COLUMNS FOUND ======\n")
 print(sample_cols)
 
@@ -578,6 +579,14 @@ if("pub_year_clean" %in% colnames(data_clean)) {
     "pub_year_clean",
     "Publication Year Distribution"
   )
+  yr_split <- data_clean %>% filter(!is.na(pub_year_clean)) %>% count(pub_year_clean, sample_independence)
+  plot_list$pub_year <- plot_list$pub_year +
+    geom_bar(data = yr_split, aes(x = factor(pub_year_clean), y = n, fill = sample_independence),
+             stat = "identity", color = "white", width = 0.75, alpha = 1, inherit.aes = FALSE) +
+    scale_fill_manual(values = c("Independent" = "#f78fa1", "Non-independent" = "grey60"),
+                      labels = c("Independent" = "Independent samples", "Non-independent" = "Non-independent samples"),
+                      name = NULL) +
+    theme(legend.position = "top", legend.text = element_text(size = 9))
   ggsave("figures/summary_charts_outbreak/pub_year_bar.jpg",
          plot_list$pub_year, width = 8, height = 4, dpi = 300, bg = "white")
   cat("✅ Saved: pub_year_bar.png\n")
@@ -824,7 +833,7 @@ create_yearly_outbreak <- function(df) {
 
 yearly_outbreaks <- create_yearly_outbreak(data_outb_single)
 
-map_yearly_outbreak <- function(year_df, shapefile_sf, year, base_size = 12, line_width = 0.25) {
+map_yearly_outbreak <- function(year_df, shapefile_sf, year, base_size = 12, line_width = 0.25, nonind = character(0)) {
   year_df <- as.data.frame(year_df)
   
   year_long <- year_df %>%
@@ -867,8 +876,9 @@ map_yearly_outbreak <- function(year_df, shapefile_sf, year, base_size = 12, lin
   stripe_viruses <- filter(map_long, rank > 1)
   
   provinces_with_outbreak <- unique(map_long$province_shp)
-  subtitle_text <- paste(provinces_with_outbreak, collapse = ", ")
-  
+  subtitle_text <- paste(ifelse(provinces_with_outbreak %in% nonind, paste0(provinces_with_outbreak, "*"), provinces_with_outbreak), collapse = ", ")
+  nonind_sf <- filter(shapefile_sf, province_shp %in% intersect(nonind, provinces_with_outbreak))
+
   ggplot() +
     geom_sf(data = shapefile_sf, fill = "grey90", color = "grey40", linewidth = line_width) +
     geom_sf(data = first_virus, aes(fill = virus), color = "black", linewidth = line_width, show.legend = TRUE) +
@@ -884,6 +894,7 @@ map_yearly_outbreak <- function(year_df, shapefile_sf, year, base_size = 12, lin
       pattern_angle = 45,
       show.legend = FALSE
     ) +
+    geom_sf(data = nonind_sf, fill = NA, color = "black", linewidth = 1.1, linetype = "22") +
     # Only show detected viruses in the legend
     scale_fill_manual(values = pathogen_molec_colors, limits = detected_viruses, drop = TRUE) +
     scale_pattern_fill_manual(values = pathogen_molec_colors, limits = detected_viruses, drop = TRUE) +
@@ -898,25 +909,17 @@ map_yearly_outbreak <- function(year_df, shapefile_sf, year, base_size = 12, lin
 }
 
 # Create individual maps
-outb_map_2011 <- map_yearly_outbreak(yearly_outbreaks[["2011"]], china, 2011)
-outb_map_2012 <- map_yearly_outbreak(yearly_outbreaks[["2012"]], china, 2012)
-outb_map_2013 <- map_yearly_outbreak(yearly_outbreaks[["2013"]], china, 2013)
-outb_map_2015 <- map_yearly_outbreak(yearly_outbreaks[["2015"]], china, 2015)
-outb_map_2016 <- map_yearly_outbreak(yearly_outbreaks[["2016"]], china, 2016)
-outb_map_2017 <- map_yearly_outbreak(yearly_outbreaks[["2017"]], china, 2017)
-outb_map_2018 <- map_yearly_outbreak(yearly_outbreaks[["2018"]], china, 2018)
-outb_map_2019 <- map_yearly_outbreak(yearly_outbreaks[["2019"]], china, 2019)
-outb_map_2020 <- map_yearly_outbreak(yearly_outbreaks[["2020"]], china, 2020)
-outb_map_2022 <- map_yearly_outbreak(yearly_outbreaks[["2022"]], china, 2022)
-outb_map_2024 <- map_yearly_outbreak(yearly_outbreaks[["2024"]], china, 2024)
+nonind_by_year <- data_outb_single %>%
+  filter(sample_independence == "Non-independent", positive_sample > 0) %>%
+  distinct(sampling_year, province)
+outb_maps <- lapply(names(yearly_outbreaks), function(yr)
+  map_yearly_outbreak(yearly_outbreaks[[yr]], china, yr,
+                      nonind = nonind_by_year$province[nonind_by_year$sampling_year == as.numeric(yr)]))
+outb_nrow <- ceiling(length(outb_maps) / 3)
 
 # Combine and collect legends (will show only viruses detected across the included maps)
-# Swine Viruses Outbreaks in China during 2011–2024
-combined_outb_maps <- outb_map_2011 + outb_map_2012 + outb_map_2013 +
-  outb_map_2015 + outb_map_2016 + outb_map_2017 +
-  outb_map_2018 + outb_map_2019 + outb_map_2020 +
-  outb_map_2022 + outb_map_2024 +
-  plot_layout(ncol = 3, nrow = 4, guides = "keep") +
+combined_outb_maps <- Reduce(`+`, outb_maps) +
+  plot_layout(ncol = 3, nrow = outb_nrow, guides = "keep") +
   plot_annotation(
     title = "",
     theme = theme(plot.title = element_text(size = 14, family = "sans", face = "bold"))
@@ -926,7 +929,7 @@ print(combined_outb_maps)
 
 # Export settings
 export_width <- 16
-export_height <- 14
+export_height <- 3.6 * outb_nrow
 export_dpi <- 300
 
 # --- Outbreak maps figure ---
