@@ -1,0 +1,4028 @@
+#setwd("C:/Users/thongthum.t/OneDrive - University of Florida/Projects/Systematic_Review_Viruses/3_data_analysis/")
+setwd("C:/Users/mmayy/OneDrive - University of Florida/Projects/Systematic_Review_Viruses/3_data_analysis/working_scripts_20261126")
+for (d in c("figures", "output", "arcgis/gis_data")) dir.create(d, recursive = TRUE, showWarnings = FALSE)
+
+#install.packages("meta")
+#install.packages("corrr")
+
+################################################################################
+###------------------------- DESCRIPTIVE STATISTICS -------------------------###
+
+###------------------------------ OUTBREAK DATA -----------------------------###
+
+##------ descriptive summary ------##
+data_outb_single_sum <- read.csv("data/data_outb_summary_all.csv", stringsAsFactors = FALSE)
+data_outb_single <- read.csv("data/data_outb_all.csv", stringsAsFactors = FALSE)
+
+library(dplyr)
+library(tidyr)
+
+data_outb_single_sum <- data_outb_single_sum %>%
+  mutate(
+    virus_group = case_when(
+      main_virus %in% c("PCV2", "PCV3", "PCV4") ~ "PCV",
+      #main_virus %in% c("BDV", "EMCV", "FSfaCV", "PAstV", "PBuV", 
+      #                 "PKoV", "PLV", "PPgV", "PSV", "PTV", "PToV", "RESTV", 
+      #                  "SADS-CoV", "SFTSV", "SaV", "SsPV", "TGEV", "TTV", 
+      #                  "PCLV", "MRV2", "PHEV", ) ~ "Others",
+      TRUE ~ as.character(main_virus), 
+    )
+  )
+
+data_outb_single_sum <- data_outb_single_sum %>%
+  add_count(sample_type, name = "freq") %>%  
+  mutate(
+    sample_type_group = ifelse(freq < 2, "Others", sample_type)
+  ) %>%
+  select(-freq)
+
+# Define columns to summarize
+cols_to_summarize <- c("pub_year", "region", "health_status", 
+                       "pig_type", "virus_group", 
+                       "diag_type", "sample_type_group",
+                       "sample_feces", "sample_serum", "sample_tissues",
+                       "sample_intes", "sample_swab")
+
+data_outb_single_sum <- data_outb_single_sum %>%
+  mutate(pub_year = as.factor(pub_year))
+
+# Summarize frequency and percentage for each column
+outb_single_summary <- data_outb_single_sum %>%
+  select(all_of(cols_to_summarize)) %>%
+  pivot_longer(cols = everything(), names_to = "variable", values_to = "value") %>%
+  group_by(variable, value) %>%
+  summarise(Frequency = n(), .groups = "drop") %>%
+  group_by(variable) %>%
+  mutate(Percentage = round(100 * Frequency / sum(Frequency), 2)) %>%
+  arrange(variable, desc(Frequency))
+
+write.csv(outb_single_summary, "output/outb_single_summary.csv", row.names = FALSE)
+
+#####-------pooled
+
+data_outb_pooled_sum <- read.csv("data/data_outb_pooled_summary.csv", stringsAsFactors = FALSE)
+
+library(dplyr)
+library(tidyr)
+
+data_outb_pooled_sum <- data_outb_pooled_sum %>%
+  mutate(
+    virus_group = case_when(
+      main_virus %in% c("PCV2", "PCV3", "PCV4") ~ "PCV",
+      main_virus %in% c("BDV", "EMCV", "FSfaCV", "PAstV", "PBuV", 
+                        "PKoV", "PLV", "PPgV", "PSV", "PTV", "PToV", "RESTV", 
+                        "SADS-CoV", "SFTSV", "SaV", "SsPV", "TGEV", "TTV", "PCLV") ~ "Others",
+      TRUE ~ as.character(main_virus), 
+    )
+  )
+
+data_outb_pooled_sum <- data_outb_pooled_sum %>%
+  add_count(sample_type, name = "freq") %>%  
+  mutate(
+    sample_type_group = ifelse(freq < 2, "Others", sample_type)
+  ) %>%
+  select(-freq)
+
+# Define columns to summarize
+cols_to_summarize <- c("pub_year", "region", "health_status", 
+                       "pig_type", "virus_group", 
+                       "diag_type", "sample_type_group",
+                       "sample_feces", "sample_serum", "sample_tissues",
+                       "sample_intes", "sample_swab")
+
+data_outb_pooled_sum <- data_outb_pooled_sum %>%
+  mutate(pub_year = as.factor(pub_year))
+
+# Summarize frequency and percentage for each column
+outb_pooled_summary <- data_outb_pooled_sum %>%
+  select(all_of(cols_to_summarize)) %>%
+  pivot_longer(cols = everything(), names_to = "variable", values_to = "value") %>%
+  group_by(variable, value) %>%
+  summarise(Frequency = n(), .groups = "drop") %>%
+  group_by(variable) %>%
+  mutate(Percentage = round(100 * Frequency / sum(Frequency), 2)) %>%
+  arrange(variable, desc(Frequency))
+
+write.csv(outb_pooled_summary, "output/outb_pooled_summary.csv", row.names = FALSE)
+
+## ========================================================================== ##
+## -------------------------- outbreak summary ------------------------------ ##
+# Load required libraries
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+library(stringr)
+library(grid)
+library(gridExtra)
+library(ggrepel)  
+library(scales)   
+
+## Unified color palette for all viruses
+pathogen_colors <- c(
+  # Core viruses (consistent across panels)
+  PBoV = "darkorange4",
+  PoRV = "brown2",
+  PKoV = "salmon2",
+  CSFV = "hotpink",
+  TGEV = "brown4",
+  HEV = "darkgreen",
+  IAV_H1N1 = "darkorange1",
+  IAV = "darkorange3",
+  PCV2 = "darkgoldenrod1",
+  PCV3 = "yellowgreen",
+  PCV4 = "hotpink2",
+  PDCoV = "red3",
+  PEDV = "cyan3",
+  PRRSV = "blue3",
+  PRV = "purple4",
+  SIV = "darkorange",
+  
+  # Molecular-specific viruses
+  PEV = "violet",
+  PTV = "turquoise4",
+  TTV = "goldenrod4",
+  PAstV = "cyan4",
+  MRV2 = "magenta3",
+  PSV = "salmon4",
+  PToV = "aquamarine2",
+  
+  # Serological-specific viruses
+  AIV = "orchid3",
+  EMCV = "steelblue4",
+  SaV = "tan3",
+  PPV = "seagreen4",
+  SFTSV = "plum3",
+  GETV = "bisque1",
+  JEV = "lightblue3",
+  ASFV = "firebrick",
+  PCLV = "rosybrown2",
+  PHEV = "lightsteelblue",
+  
+  # Others category
+  Others = "grey67",
+  Multiple = "slategray1"
+)
+
+## 3. Create molecular combined plots
+pathogen_molec_colors <- pathogen_colors
+
+## 4. Create serological combined plots
+pathogen_sero_colors <- pathogen_colors
+
+################################################################################
+#                      1. DATA LOADING & EXPLORATION                           #
+################################################################################
+
+# Load the data
+data <- read.csv("data/data_outb_summary_all.csv", stringsAsFactors = FALSE)
+
+# Display basic structure
+cat("====== DATA STRUCTURE ======\n")
+str(data)
+cat("\n====== DATA DIMENSIONS ======\n")
+cat("Rows:", nrow(data), "\n")
+cat("Columns:", ncol(data), "\n")
+cat("\n====== COLUMN NAMES ======\n")
+print(colnames(data))
+cat("\n====== FIRST FEW ROWS ======\n")
+print(head(data))
+cat("\n====== DATA SUMMARY ======\n")
+print(summary(data))
+cat("\n====== MISSING VALUES ======\n")
+missing_summary <- data.frame(
+  Variable = colnames(data),
+  Missing_Count = colSums(is.na(data)),
+  Missing_Percent = round(colSums(is.na(data)) / nrow(data) * 100, 2)
+)
+print(missing_summary)
+
+################################################################################
+#                      2. DATA ORGANIZATION & CLEANING                         #
+################################################################################
+
+# Create a working copy
+data_clean <- data
+
+# -------- MAIN VIRUS --------
+specified_viruses <- c("PEDV", "PCLV", "PoRV", "ASFV", "GETV", "IAV", "MRV2", "PHEV", "PKoV", "PRRSV", "PRV", "PDCoV", "PCV2", "PCV4")
+
+if("main_virus" %in% colnames(data_clean)) {
+  data_clean <- data_clean %>%
+    mutate(main_virus_clean = ifelse(main_virus %in% specified_viruses,
+                                     main_virus,
+                                     "Other"))
+  cat("\n====== MAIN VIRUS FREQUENCIES (ORIGINAL) ======\n")
+  print(table(data_clean$main_virus, useNA = "ifany"))
+  cat("\n====== MAIN VIRUS FREQUENCIES (CLEANED) ======\n")
+  print(table(data_clean$main_virus_clean, useNA = "ifany"))
+}
+
+# -------- REGION --------
+if("region" %in% colnames(data_clean)) {
+  data_clean <- data_clean %>%
+    mutate(region_clean = str_trim(region))
+  cat("\n====== REGION FREQUENCIES ======\n")
+  print(table(data_clean$region_clean, useNA = "ifany"))
+}
+
+# -------- PUBLICATION YEAR --------
+if("pub_year" %in% colnames(data_clean)) {
+  data_clean <- data_clean %>%
+    mutate(pub_year_clean = as.numeric(pub_year))
+  cat("\n====== PUBLICATION YEAR FREQUENCIES ======\n")
+  print(table(data_clean$pub_year_clean, useNA = "ifany"))
+}
+
+# -------- PIG TYPE --------
+if("pig_type" %in% colnames(data_clean)) {
+  data_clean <- data_clean %>%
+    mutate(
+      pig_type_clean = str_trim(pig_type),
+      pig_type_clean = ifelse(is.na(pig_type_clean) | pig_type_clean == "", 
+                              "Not Reported", 
+                              pig_type_clean),
+      pig_type_clean = case_when(
+        tolower(pig_type_clean) == "multiple" ~ "Multiple",
+        tolower(pig_type_clean) == "piglet" ~ "Suckling pig",
+        tolower(pig_type_clean) == "fattening_pig" ~ "Fattening pig",
+        tolower(pig_type_clean) == "nursery_pig" ~ "Nursery pig",
+        tolower(pig_type_clean) == "boar" ~ "Boar",
+        tolower(pig_type_clean) == "sow" ~ "Sow",
+        TRUE ~ pig_type_clean
+      )
+    )
+  cat("\n====== PIG TYPE FREQUENCIES ======\n")
+  print(table(data_clean$pig_type_clean, useNA = "ifany"))
+}
+
+# -------- SAMPLE TYPE --------
+sample_cols <- grep("^sample_", colnames(data_clean), value = TRUE)
+sample_cols <- sample_cols[!sample_cols %in% c("sample_healthy", "sample_diseased", "sample_type", "sample_size", "sample_independence")]
+cat("\n====== SAMPLE TYPE COLUMNS FOUND ======\n")
+print(sample_cols)
+
+if(length(sample_cols) > 0) {
+  sample_summary <- data_clean %>%
+    select(all_of(sample_cols)) %>%
+    summarise(across(everything(), ~sum(. == 1 | . == "1" | tolower(.) == "yes", na.rm = TRUE)))
+  cat("\n====== SAMPLE TYPE FREQUENCIES ======\n")
+  print(t(sample_summary))
+}
+
+# -------- HEALTH STATUS --------
+if("health_status" %in% colnames(data_clean)) {
+  data_clean <- data_clean %>%
+    mutate(
+      health_status_clean = str_trim(health_status),
+      health_status_clean = ifelse(is.na(health_status_clean) | health_status_clean == "", 
+                                   "Not Reported", 
+                                   health_status_clean),
+      health_status_clean = case_when(
+        tolower(health_status_clean) == "diseased" ~ "Diseased pig",
+        tolower(health_status_clean) == "healthy" ~ "Healthy pig",
+        tolower(health_status_clean) == "healthy_diseased" ~ "Mix of Healthy and Diseased pigs",
+        TRUE ~ health_status_clean
+      )
+    )
+  cat("\n====== HEALTH STATUS FREQUENCIES ======\n")
+  print(table(data_clean$health_status_clean, useNA = "ifany"))
+}
+
+# -------- DIAGNOSTIC TYPE --------
+if("diag_type" %in% colnames(data_clean)) {
+  data_clean <- data_clean %>%
+    mutate(
+      diag_type_clean = str_trim(diag_type),
+      diag_type_clean = str_replace_all(diag_type_clean, "_", " "),
+      diag_type_clean = str_to_title(diag_type_clean),
+      diag_type_clean = ifelse(is.na(diag_type_clean) | diag_type_clean == "", 
+                               "Not Reported", 
+                               diag_type_clean)
+    )
+  cat("\n====== DIAGNOSTIC TYPE FREQUENCIES ======\n")
+  print(table(data_clean$diag_type_clean, useNA = "ifany"))
+}
+
+################################################################################
+#                      3. IMPROVED VISUALIZATION FUNCTIONS                     #
+################################################################################
+
+# Function to create donut chart without labels
+create_donut_chart <- function(data, var_name, title) {
+  # Prepare data
+  plot_data <- data %>%
+    mutate(!!sym(var_name) := ifelse(is.na(!!sym(var_name)), "Not Reported", as.character(!!sym(var_name)))) %>%
+    count(!!sym(var_name)) %>%
+    arrange(desc(n)) %>%
+    mutate(
+      percentage = n / sum(n) * 100,
+      !!sym(var_name) := factor(!!sym(var_name), levels = !!sym(var_name))
+    )
+  
+  # Create plot without any labels
+  p <- ggplot(plot_data, aes(x = 2, y = n, fill = !!sym(var_name))) +
+    geom_bar(stat = "identity", width = 1, color = "white", size = 0.8) +
+    coord_polar(theta = "y", start = 0) +
+    xlim(0.5, 2.5) +
+    theme_void() +
+    theme(
+      plot.title = element_text(hjust = 0.5, size = 13, face = "bold",
+                                margin = margin(b = 10)),
+      plot.background = element_rect(fill = "white", color = NA),
+      panel.background = element_rect(fill = "white", color = NA),
+      legend.position = "right",
+      legend.title = element_blank(),
+      legend.text = element_text(size = 8.5),
+      legend.key.size = unit(0.7, "cm"),
+      legend.background = element_rect(fill = "white", color = NA),
+      plot.margin = margin(10, 5, 10, 5) ,
+      aspect.ratio = 1
+    ) +
+    labs(title = title) +
+    scale_fill_manual(
+      values = colorRampPalette(c("#8DD3C7", "#FFFFB3", "#BEBADA", "#FB8072",
+                                  "#80B1D3", "#FDB462", "#B3DE69", "#FCCDE5",
+                                  "#D9D9D9", "#BC80BD", "#CCEBC5", "#FFED6F"))(
+                                    nrow(plot_data)),
+      labels = function(x) {
+        idx <- match(x, plot_data[[var_name]])
+        paste0(str_wrap(x, 20), " (",
+               sprintf("%.1f%%", plot_data$percentage[idx]), ")")
+      }
+    )
+  
+  return(p)
+}
+
+create_virus_donut_chart <- function(data, var_name, title) {
+  # Prepare data
+  plot_data <- data %>%
+    mutate(!!sym(var_name) := ifelse(is.na(!!sym(var_name)), "Not Reported", as.character(!!sym(var_name)))) %>%
+    count(!!sym(var_name)) %>%
+    arrange(desc(n)) %>%
+    mutate(
+      percentage = n / sum(n) * 100,
+      !!sym(var_name) := factor(!!sym(var_name), levels = !!sym(var_name))
+    )
+  
+  # Use pathogen_colors for viruses
+  virus_names <- as.character(plot_data[[var_name]])
+  fill_colors <- pathogen_colors[virus_names]
+  # For any viruses not in pathogen_colors, assign a default color
+  fill_colors[is.na(fill_colors)] <- "grey67"
+  names(fill_colors) <- virus_names
+  
+  # Create plot without any labels
+  p <- ggplot(plot_data, aes(x = 2, y = n, fill = !!sym(var_name))) +
+    geom_bar(stat = "identity", width = 1, color = "white", size = 0.8) +
+    coord_polar(theta = "y", start = 0) +
+    xlim(0.5, 2.5) +
+    theme_void() +
+    theme(
+      plot.title = element_text(hjust = 0.5, size = 13, face = "bold",
+                                margin = margin(b = 10)),
+      plot.background = element_rect(fill = "white", color = NA),
+      panel.background = element_rect(fill = "white", color = NA),
+      legend.position = "right",
+      legend.title = element_blank(),
+      legend.text = element_text(size = 8.5),
+      legend.key.size = unit(0.7, "cm"),
+      legend.background = element_rect(fill = "white", color = NA),
+      plot.margin = margin(10, 5, 10, 5),
+      aspect.ratio = 1
+    ) +
+    labs(title = title) +
+    scale_fill_manual(
+      values = fill_colors,
+      labels = function(x) {
+        idx <- match(x, plot_data[[var_name]])
+        paste0(str_wrap(x, 20), " (",
+               sprintf("%.1f%%", plot_data$percentage[idx]), ")")
+      }
+    )
+  
+  return(p)
+}
+
+create_sample_type_chart <- function(data, sample_cols, title) {
+  sample_summary <- data %>%
+    select(all_of(sample_cols)) %>%
+    summarise(across(everything(), ~sum(. == 1 | . == "1" | tolower(.) == "yes", na.rm = TRUE))) %>%
+    pivot_longer(everything(), names_to = "sample_type", values_to = "count") %>%
+    arrange(desc(count)) %>%
+    mutate(
+      sample_type = str_replace(sample_type, "^sample_", ""),
+      sample_type = str_to_title(str_replace_all(sample_type, "_", " ")),
+      # Change "intes" to "intestine"
+      sample_type = ifelse(tolower(sample_type) == "intes", "Intestine", sample_type),
+      percentage = count / nrow(data) * 100,
+      sample_type = factor(sample_type, levels = sample_type)
+    )
+  
+  p <- ggplot(sample_summary, aes(x = 2, y = count, fill = sample_type)) +
+    geom_bar(stat = "identity", width = 1, color = "white", size = 0.8) +
+    coord_polar(theta = "y", start = 0) +
+    xlim(0.5, 2.5) +
+    theme_void() +
+    theme(
+      plot.title = element_text(hjust = 0.5, size = 13, face = "bold",
+                                margin = margin(b = 10)),
+      plot.background = element_rect(fill = "white", color = NA),
+      panel.background = element_rect(fill = "white", color = NA),
+      legend.position = "right",
+      legend.title = element_blank(),
+      legend.text = element_text(size = 8.5),
+      legend.key.size = unit(0.7, "cm"),
+      legend.background = element_rect(fill = "white", color = NA),
+      plot.caption = element_text(size = 7.5, hjust = 0.5, color = "gray40",
+                                  margin = margin(t = 5)),
+      plot.margin = margin(10, 5, 10, 5) ,
+      aspect.ratio = 1
+    ) +
+    labs(title = title,
+         caption = "Note: Non-mutually exclusive categories") +
+    scale_fill_manual(
+      values = colorRampPalette(c("#8DD3C7", "#FFFFB3", "#BEBADA", "#FB8072",
+                                  "#80B1D3", "#FDB462", "#B3DE69"))(
+                                    nrow(sample_summary)),
+      labels = function(x) {
+        idx <- match(x, sample_summary$sample_type)
+        paste0(str_wrap(x, 20), " (",
+               sprintf("%.1f%%", sample_summary$percentage[idx]), ")")
+      }
+    )
+  
+  return(p)
+}
+
+# Function to create improved publication year bar chart
+create_pub_year_bar <- function(data, var_name, title) {
+  
+  plot_data <- data %>%
+    filter(!is.na(!!sym(var_name))) %>%
+    count(!!sym(var_name)) %>%
+    arrange(!!sym(var_name))
+  
+  p <- ggplot(plot_data, aes(x = factor(!!sym(var_name)), y = n)) +
+    geom_bar(stat = "identity", fill = "#f78fa1", color = "white", 
+             width = 0.75, alpha = 0.9) +
+    geom_text(aes(label = n),
+              vjust = -0.4, size = 3, fontface = "bold", color = "gray20") +
+    theme_minimal() +
+    theme(
+      plot.title = element_text(hjust = 0.5, size = 13, face = "bold",
+                                margin = margin(b = 10)),
+      plot.background = element_rect(fill = "white", color = NA),
+      panel.background = element_rect(fill = "white", color = NA),
+      panel.grid.major.x = element_blank(),
+      panel.grid.minor = element_blank(),
+      panel.grid.major.y = element_line(color = "gray90", size = 0.3),
+      axis.text.x = element_text(size = 9, color = "gray20"),
+      axis.text.y = element_text(size = 9, color = "gray20"),
+      axis.title = element_text(size = 10, face = "bold", color = "gray20"),
+      plot.margin = margin(15, 15, 15, 15)
+    ) +
+    labs(title = title,
+         x = "Publication Year",
+         y = "Number of Studies") +
+    scale_y_continuous(expand = expansion(mult = c(0, 0.12)))
+  
+  return(p)
+}
+
+################################################################################
+#                      4. CREATE INDIVIDUAL VISUALIZATIONS                     #
+################################################################################
+
+# Create output directory
+dir.create("figures/summary_charts_outbreak", recursive = TRUE, showWarnings = FALSE)
+
+# Store plots in a list
+plot_list <- list()
+
+# 1. Main Virus
+if("main_virus_clean" %in% colnames(data_clean)) {
+  plot_list$main_virus <- create_virus_donut_chart(
+    data_clean,
+    "main_virus_clean",
+    "Main Virus Distribution"
+  )
+  ggsave("figures/summary_charts_outbreak/main_virus_donut.jpg",
+         plot_list$main_virus, width = 5, height = 4, dpi = 300, bg = "white")
+  cat("✅ Saved: main_virus_donut.png\n")
+}
+
+# 2. Region
+if("region_clean" %in% colnames(data_clean)) {
+  plot_list$region <- create_donut_chart(
+    data_clean,
+    "region_clean",
+    "Study Region Distribution"
+  )
+  ggsave("figures/summary_charts_outbreak/region_donut.jpg",
+         plot_list$region, width = 5, height = 4, dpi = 300, bg = "white")
+  cat("✅ Saved: region_donut.png\n")
+}
+
+# 3. Pig Type
+if("pig_type_clean" %in% colnames(data_clean)) {
+  plot_list$pig_type <- create_donut_chart(
+    data_clean,
+    "pig_type_clean",
+    "Pig Type Distribution"
+  )
+  ggsave("figures/summary_charts_outbreak/pig_type_donut.jpg",
+         plot_list$pig_type, width = 5, height = 4, dpi = 300, bg = "white")
+  cat("✅ Saved: pig_type_donut.png\n")
+}
+
+# 4. Sample Type
+if(length(sample_cols) > 0) {
+  plot_list$sample_type <- create_sample_type_chart(
+    data_clean,
+    sample_cols,
+    "Sample Type Distribution"
+  )
+  ggsave("figures/summary_charts_outbreak/sample_type_donut.jpg",
+         plot_list$sample_type, width = 5, height = 4, dpi = 300, bg = "white")
+  cat("✅ Saved: sample_type_donut.png\n")
+}
+
+# 5. Health Status
+if("health_status_clean" %in% colnames(data_clean)) {
+  plot_list$health_status <- create_donut_chart(
+    data_clean,
+    "health_status_clean",
+    "Health Status Distribution"
+  )
+  ggsave("figures/summary_charts_outbreak/health_status_donut.jpg",
+         plot_list$health_status, width = 5, height = 4, dpi = 300, bg = "white")
+  cat("✅ Saved: health_status_donut.png\n")
+}
+
+# 6. Diagnostic Type
+if("diag_type_clean" %in% colnames(data_clean)) {
+  plot_list$diag_type <- create_donut_chart(
+    data_clean,
+    "diag_type_clean",
+    "Diagnostic Type Distribution"
+  )
+  ggsave("figures/summary_charts_outbreak/diag_type_donut.jpg",
+         plot_list$diag_type, width = 5, height = 4, dpi = 300, bg = "white")
+  cat("✅ Saved: diag_type_donut.png\n")
+}
+
+# 7. Publication Year
+if("pub_year_clean" %in% colnames(data_clean)) {
+  plot_list$pub_year <- create_pub_year_bar(
+    data_clean,
+    "pub_year_clean",
+    "Publication Year Distribution"
+  )
+  yr_split <- data_clean %>% filter(!is.na(pub_year_clean)) %>% count(pub_year_clean, sample_independence)
+  plot_list$pub_year <- plot_list$pub_year +
+    geom_bar(data = yr_split, aes(x = factor(pub_year_clean), y = n, fill = sample_independence),
+             stat = "identity", color = "white", width = 0.75, alpha = 1, inherit.aes = FALSE) +
+    scale_fill_manual(values = c("Independent" = "#f78fa1", "Non-independent" = "grey60"),
+                      labels = c("Independent" = "Independent samples", "Non-independent" = "Non-independent samples"),
+                      name = NULL) +
+    theme(legend.position = "top", legend.text = element_text(size = 9))
+  ggsave("figures/summary_charts_outbreak/pub_year_bar.jpg",
+         plot_list$pub_year, width = 8, height = 4, dpi = 300, bg = "white")
+  cat("✅ Saved: pub_year_bar.png\n")
+}
+
+################################################################################
+#                      5. CREATE IMPROVED COMBINED PANEL                       #
+################################################################################
+
+create_combined_panel <- function(plot_list, output_file) {
+  # Filter out NULL plots
+  valid_plots <- plot_list[!sapply(plot_list, is.null)]
+  if(length(valid_plots) == 0) {
+    cat("⚠ No valid plots to combine\n")
+    return(NULL)
+  }
+  n_plots <- length(valid_plots)
+  
+  # Simple 3x3 layout
+  layout_matrix <- rbind(
+    c(1, 2),
+    c(3, 4),
+    c(5, 6),   
+    c(7, 7)   
+  )
+  heights <- c(1.5, 1, 1, 1)
+  
+  # Arrange plots
+  combined_plot <- arrangeGrob(
+    grobs = valid_plots,
+    layout_matrix = layout_matrix,
+    heights = heights
+  )
+  
+  # Fixed dimensions for 3x3 layout
+  plot_width <- 10
+  plot_height <- 14
+  
+  # Save combined plot
+  ggsave(output_file,
+         combined_plot,
+         width = plot_width,
+         height = plot_height,
+         dpi = 300,
+         bg = "white")
+  
+  cat(paste0("✅ Combined panel saved: ", output_file, "\n"))
+  cat(paste0("   Dimensions: ", plot_width, " × ", plot_height,
+             " inches (", n_plots, " plots)\n"))
+  
+  return(combined_plot)
+}
+
+# Create combined panel
+combined_panel <- create_combined_panel(
+  plot_list,
+  "figures/Figure_2_outbreak_summary.jpg"
+)
+
+combined_panel <- create_combined_panel(
+  plot_list,
+  "figures/Figure_2_outbreak_summary.tiff"
+)
+
+combined_panel <- create_combined_panel(
+  plot_list,
+  "figures/Figure_2_outbreak_summary.pdf"
+)
+
+## ========================================================================== ##
+## --------------------- temporal mapping outbreaks ------------------------- ##
+
+library(tidyverse)
+library(patchwork)
+library(sf)
+library(dplyr)
+library(ggplot2)
+library(readr)
+
+## --------- Shapefile --------
+canon <- function(x) {
+  x <- as.character(x)
+  x <- iconv(x, to = "ASCII//TRANSLIT")
+}
+
+normalize_adm1 <- function(x) {
+  x <- trimws(as.character(x))
+  x <- gsub("\\s*\\(.*\\)$", "", x)
+  x <- gsub("\\s+(Province|Municipality|Special Administrative Region|Autonomous Region)$", "", x, ignore.case = TRUE)
+  x <- gsub("^Xizang$", "Tibet", x, ignore.case = TRUE)
+  x <- gsub("^Macao.*$", "Macau", x, ignore.case = TRUE)
+  x <- gsub("^Hong\\s*Kong.*$", "Hong Kong", x, ignore.case = TRUE)
+  x
+}
+
+collapse_levels <- function(x, n_min = 50) {
+  x <- forcats::fct_explicit_na(factor(x), na_level = "unknown")
+  tab <- table(x); rare <- names(tab)[tab < n_min]
+  forcats::fct_collapse(x, Other = rare)
+}
+
+# Define the load shapefile snippet as a function
+load_shapefile <- function() {
+  shp_path <- "arcgis/shapefile/chn_admbnda_adm1_ocha_2020.shp"
+  prov_col <- "ADM1_EN"
+  china <- sf::st_read(shp_path, quiet = TRUE) %>%
+    mutate(
+      province_shp = normalize_adm1(.data[[prov_col]]),
+      province_shp = dplyr::case_when(
+        province_shp == "Guangxi Zhuang" ~ "Guangxi",
+        province_shp == "Xinjiang Uygur" ~ "Xinjiang",
+        province_shp == "Ningxia Hui" ~ "Ningxia",
+        province_shp == "Nei Mongol" ~ "Inner Mongolia",
+        province_shp == "Xizang" ~ "Tibet",
+        province_shp == "Taiwan" ~ "Taiwan",
+        province_shp == "Hong Kong" ~ "Hong Kong",
+        province_shp == "Macau" ~ "Macau",
+        TRUE ~ province_shp
+      ),
+      prov_key = canon(province_shp)
+    )
+  return(china)
+}
+
+china <- load_shapefile()
+
+##------------------------- mapping data preparation------------------------- ##
+
+# Load Libraries
+library(dplyr)
+library(tidyr)
+library(readr)
+library(stringi)
+
+# 1. Ensure UTF-8 Compatibility
+try(Sys.setlocale("LC_ALL", "en_US.UTF-8"), silent = TRUE)
+try(Sys.setlocale("LC_CTYPE", "en_US.UTF-8"), silent = TRUE)
+
+data_outb_single <- data_outb_single %>%
+  mutate(across(where(is.character), ~ enc2utf8(.)))
+
+bad_rows <- data_outb_single %>%
+  filter(!stri_enc_isutf8(province) | !stri_enc_isutf8(virus))
+
+if (nrow(bad_rows) > 0) {
+  message("⚠️ Found non-UTF8 characters in the dataset. Automatically fixing...")
+  data_outb_single <- data_outb_single %>%
+    mutate(across(where(is.character), ~ stri_encode(., "", "UTF-8")))
+}
+
+# 2. Province-Level Summary
+outb_province_profile <- data_outb_single %>%
+  group_by(province) %>%
+  summarise(
+    frequency_pub_ID = n_distinct(pub_ID),   # Unique publications
+    frequency_virus_studied = n_distinct(virus), # Unique virus groups studied
+    frequency_virus_detected = n_distinct(virus[positive_sample > 0]),
+    sample_number = sum(sample_size, na.rm = TRUE),
+    total_positive = sum(positive_sample, na.rm = TRUE),
+    average_prevalence = ifelse(sample_number > 0, total_positive / sample_number, NA),
+    min_sampling_year = min(sampling_year, na.rm = TRUE),  # Earliest year
+    max_sampling_year = max(sampling_year, na.rm = TRUE),  # Newest year
+    .groups = "drop"
+  )
+
+# 3. Positive sample per Virus Group per Province
+outb_virus_group_profile <- data_outb_single %>%
+  mutate(
+    virus_group_mod = case_when(
+      virus == "IAV" & grepl("H1N1", subtype_strain, ignore.case = TRUE) ~ "IAV_H1N1",
+      virus == "PCV" & grepl("PCV2", virus, ignore.case = TRUE) ~ "PCV2",
+      virus == "PCV" & grepl("PCV3", virus, ignore.case = TRUE) ~ "PCV3",
+      TRUE ~ virus
+    )
+  ) %>%
+  group_by(province, virus_group_mod) %>%
+  summarise(positive_sample_group = sum(positive_sample, na.rm = TRUE), .groups = "drop") %>%
+  pivot_wider(
+    names_from = virus_group_mod,
+    values_from = positive_sample_group,
+    values_fill = 0
+  )
+
+# 4. Weighted Average Prevalence per Virus Group per Province
+outb_virus_group_prevalence <- data_outb_single %>%
+  mutate(
+    virus_group_mod = case_when(
+      virus == "IAV" & grepl("H1N1", subtype_strain, ignore.case = TRUE) ~ "IAV_H1N1",
+      virus == "PCV" & grepl("PCV2", virus, ignore.case = TRUE) ~ "PCV2",
+      virus == "PCV" & grepl("PCV3", virus, ignore.case = TRUE) ~ "PCV3",
+      TRUE ~ virus
+    )
+  ) %>%
+  group_by(province, virus_group_mod) %>%
+  summarise(
+    avg_prevalence = sum(positive_sample, na.rm = TRUE) / sum(sample_size, na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  pivot_wider(
+    names_from = virus_group_mod,
+    values_from = avg_prevalence,
+    names_prefix = "avg_prev_",
+    values_fill = 0
+  )
+
+# 5. Merge All Profiles
+outb_province_virus_profile <- outb_province_profile %>%
+  left_join(outb_virus_group_profile, by = "province") %>%
+  left_join(outb_virus_group_prevalence, by = "province")
+
+## -------------------------------- mapping --------------------------------- ##
+
+##------ create functions------
+#install.packages("ggpattern")
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+library(sf)
+library(ggpattern)
+library(patchwork)
+
+theme_set(theme_minimal(base_size = 12, base_family = "sans"))
+
+create_yearly_outbreak <- function(df) {
+  years <- sort(unique(df$sampling_year))
+  yearly_list <- list()
+  for (yr in years) {
+    df_year <- df %>%
+      filter(sampling_year == yr) %>%
+      group_by(province, virus) %>%
+      summarise(
+        avg_prevalence = sum(positive_sample, na.rm = TRUE) / sum(sample_size, na.rm = TRUE),
+        .groups = "drop"
+      ) %>%
+      pivot_wider(
+        names_from = virus,
+        values_from = avg_prevalence,
+        values_fill = 0
+      )
+    yearly_list[[as.character(yr)]] <- df_year
+  }
+  yearly_list
+}
+
+yearly_outbreaks <- create_yearly_outbreak(data_outb_single)
+
+map_yearly_outbreak <- function(year_df, shapefile_sf, year, base_size = 12, line_width = 0.25, nonind = character(0)) {
+  year_df <- as.data.frame(year_df)
+  
+  year_long <- year_df %>%
+    pivot_longer(
+      cols = -province,
+      names_to = "virus",
+      values_to = "prevalence"
+    ) %>%
+    filter(prevalence > 0)
+  
+  # Only keep viruses that are actually detected AND have defined colors
+  detected_viruses <- intersect(unique(year_long$virus), names(pathogen_molec_colors))
+  
+  # If nothing detected, return a blank map with a note
+  if (length(detected_viruses) == 0) {
+    return(
+      ggplot() +
+        geom_sf(data = shapefile_sf, fill = "grey90", color = "grey40", linewidth = line_width) +
+        labs(title = paste0("Outbreaks in ", year), subtitle = "No outbreaks recorded") +
+        theme(
+          legend.position = "none",
+          plot.title = element_text(size = base_size + 2, family = "sans", face = "bold"),
+          plot.subtitle = element_text(size = base_size - 1, family = "sans")
+        )
+    )
+  }
+  
+  year_long <- year_long %>%
+    filter(virus %in% detected_viruses) %>%
+    group_by(province) %>%
+    arrange(province, virus, .by_group = TRUE) %>%
+    mutate(rank = row_number()) %>%
+    ungroup()
+  
+  map_long <- shapefile_sf %>%
+    inner_join(year_long, by = c("province_shp" = "province")) %>%
+    st_as_sf()
+  
+  first_virus    <- filter(map_long, rank == 1)
+  stripe_viruses <- filter(map_long, rank > 1)
+  
+  provinces_with_outbreak <- unique(map_long$province_shp)
+  subtitle_text <- paste(ifelse(provinces_with_outbreak %in% nonind, paste0(provinces_with_outbreak, "*"), provinces_with_outbreak), collapse = ", ")
+  nonind_sf <- filter(shapefile_sf, province_shp %in% intersect(nonind, provinces_with_outbreak))
+
+  ggplot() +
+    geom_sf(data = shapefile_sf, fill = "grey90", color = "grey40", linewidth = line_width) +
+    geom_sf(data = first_virus, aes(fill = virus), color = "black", linewidth = line_width, show.legend = TRUE) +
+    geom_sf_pattern(
+      data = stripe_viruses,
+      aes(pattern_fill = virus),
+      fill = NA,
+      pattern = "stripe",
+      color = "black",
+      linewidth = line_width,
+      pattern_density = 0.5,
+      pattern_spacing = 0.02,
+      pattern_angle = 45,
+      show.legend = FALSE
+    ) +
+    geom_sf(data = nonind_sf, fill = NA, color = "black", linewidth = 1.1, linetype = "22") +
+    # Only show detected viruses in the legend
+    scale_fill_manual(values = pathogen_molec_colors, limits = detected_viruses, drop = TRUE) +
+    scale_pattern_fill_manual(values = pathogen_molec_colors, limits = detected_viruses, drop = TRUE) +
+    labs(title = paste0("Outbreaks in ", year), subtitle = subtitle_text) +
+    coord_sf(expand = FALSE) +
+    theme(
+      legend.title = element_blank(),
+      plot.title = element_text(size = base_size + 2, family = "sans"),
+      plot.subtitle = element_text(size = base_size - 1, family = "sans"),
+      legend.text = element_text(size = base_size - 1, family = "sans")
+    )
+}
+
+# Create individual maps
+nonind_by_year <- data_outb_single %>%
+  filter(sample_independence == "Non-independent", positive_sample > 0) %>%
+  distinct(sampling_year, province)
+outb_maps <- lapply(names(yearly_outbreaks), function(yr)
+  map_yearly_outbreak(yearly_outbreaks[[yr]], china, yr,
+                      nonind = nonind_by_year$province[nonind_by_year$sampling_year == as.numeric(yr)]))
+outb_nrow <- ceiling(length(outb_maps) / 3)
+
+# Combine and collect legends (will show only viruses detected across the included maps)
+combined_outb_maps <- Reduce(`+`, outb_maps) +
+  plot_layout(ncol = 3, nrow = outb_nrow, guides = "keep") +
+  plot_annotation(
+    title = "",
+    theme = theme(plot.title = element_text(size = 14, family = "sans", face = "bold"))
+  )
+
+print(combined_outb_maps)
+
+# Export settings
+export_width <- 16
+export_height <- 3.6 * outb_nrow
+export_dpi <- 300
+
+# --- Outbreak maps figure ---
+# TIFF
+ggsave(
+  filename = "figures/Figure_3_outbreak_maps.tiff",
+  plot = combined_outb_maps,
+  width = export_width, height = export_height, units = "in",
+  dpi = export_dpi, device = "tiff",
+  compression = "lzw",
+  bg = "white"
+)
+
+# PDF
+ggsave(
+  filename = "figures/Figure_3_outbreak_maps.pdf",
+  plot = combined_outb_maps,
+  width = export_width, height = export_height, units = "in",
+  device = "pdf",
+  bg = "white"
+)
+
+# JPG
+ggsave(
+  filename = "figures/Figure_3_outbreak_maps.jpg",
+  plot = combined_outb_maps,
+  width = export_width, height = export_height, units = "in",
+  dpi = export_dpi, device = "jpeg",
+  bg = "white", quality = 95
+)
+
+### ======================================================================== ###
+#####------------------------- SURVEILLANCE DATA---------------------------#####
+
+# Load required libraries
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+library(stringr)
+library(grid)
+library(gridExtra)
+library(ggrepel)  # ADD THIS
+library(scales)   # ADD THIS
+
+################################################################################
+#                      1. DATA LOADING & EXPLORATION                           #
+################################################################################
+
+# Load the data
+data <- read.csv("data/data_surv_summary_all.csv", stringsAsFactors = FALSE)
+
+# Display basic structure
+cat("====== DATA STRUCTURE ======\n")
+str(data)
+cat("\n====== DATA DIMENSIONS ======\n")
+cat("Rows:", nrow(data), "\n")
+cat("Columns:", ncol(data), "\n")
+cat("\n====== COLUMN NAMES ======\n")
+print(colnames(data))
+cat("\n====== FIRST FEW ROWS ======\n")
+print(head(data))
+cat("\n====== DATA SUMMARY ======\n")
+print(summary(data))
+cat("\n====== MISSING VALUES ======\n")
+missing_summary <- data.frame(
+  Variable = colnames(data),
+  Missing_Count = colSums(is.na(data)),
+  Missing_Percent = round(colSums(is.na(data)) / nrow(data) * 100, 2)
+)
+print(missing_summary)
+
+################################################################################
+#                      2. DATA ORGANIZATION & CLEANING                         #
+################################################################################
+
+# Create a working copy
+data_clean <- data
+
+# -------- MAIN VIRUS --------
+specified_viruses <- c("HEV", "SIV", "PEDV", "PRRSV", "PRV", "PDCoV",
+                       "AIV", "PCV3", "PCV2", "PCV4", "PCLV", "Multiple")
+if("main_virus" %in% colnames(data_clean)) {
+  data_clean <- data_clean %>%
+    mutate(main_virus_clean = ifelse(main_virus %in% specified_viruses,
+                                     main_virus,
+                                     "Other"))
+  cat("\n====== MAIN VIRUS FREQUENCIES (ORIGINAL) ======\n")
+  print(table(data_clean$main_virus, useNA = "ifany"))
+  cat("\n====== MAIN VIRUS FREQUENCIES (CLEANED) ======\n")
+  print(table(data_clean$main_virus_clean, useNA = "ifany"))
+}
+
+# -------- REGION --------
+if("region" %in% colnames(data_clean)) {
+  data_clean <- data_clean %>%
+    mutate(region_clean = str_trim(region))
+  cat("\n====== REGION FREQUENCIES ======\n")
+  print(table(data_clean$region_clean, useNA = "ifany"))
+}
+
+# -------- PUBLICATION YEAR --------
+if("pub_year" %in% colnames(data_clean)) {
+  data_clean <- data_clean %>%
+    mutate(pub_year_clean = as.numeric(pub_year))
+  cat("\n====== PUBLICATION YEAR FREQUENCIES ======\n")
+  print(table(data_clean$pub_year_clean, useNA = "ifany"))
+}
+
+# -------- PIG TYPE --------
+if("pig_type" %in% colnames(data_clean)) {
+  data_clean <- data_clean %>%
+    mutate(
+      pig_type_clean = str_trim(pig_type),
+      pig_type_clean = ifelse(is.na(pig_type_clean) | pig_type_clean == "", 
+                              "Not Reported", 
+                              pig_type_clean),
+      pig_type_clean = case_when(
+        tolower(pig_type_clean) == "multiple" ~ "Multiple",
+        tolower(pig_type_clean) == "piglet" ~ "Suckling pig",
+        tolower(pig_type_clean) == "fattening_pig" ~ "Fattening pig",
+        tolower(pig_type_clean) == "nursery_pig" ~ "Nursery pig",
+        tolower(pig_type_clean) == "boar" ~ "Boar",
+        tolower(pig_type_clean) == "sow" ~ "Sow",
+        TRUE ~ pig_type_clean
+      )
+    )
+  cat("\n====== PIG TYPE FREQUENCIES ======\n")
+  print(table(data_clean$pig_type_clean, useNA = "ifany"))
+}
+
+# -------- SAMPLE TYPE --------
+sample_cols <- grep("^sample_", colnames(data_clean), value = TRUE)
+sample_cols <- sample_cols[!sample_cols %in% c("sample_healthy", "sample_diseased", "sample_type", "sample_size", "sample_independence")]
+cat("\n====== SAMPLE TYPE COLUMNS FOUND ======\n")
+print(sample_cols)
+
+if(length(sample_cols) > 0) {
+  sample_summary <- data_clean %>%
+    select(all_of(sample_cols)) %>%
+    summarise(across(everything(), ~sum(. == 1 | . == "1" | tolower(.) == "yes", na.rm = TRUE)))
+  cat("\n====== SAMPLE TYPE FREQUENCIES ======\n")
+  print(t(sample_summary))
+}
+
+# -------- HEALTH STATUS --------
+if("health_status" %in% colnames(data_clean)) {
+  data_clean <- data_clean %>%
+    mutate(
+      health_status_clean = str_trim(health_status),
+      health_status_clean = ifelse(is.na(health_status_clean) | health_status_clean == "", 
+                                   "Not Reported", 
+                                   health_status_clean),
+      health_status_clean = case_when(
+        tolower(health_status_clean) == "diseased" ~ "Diseased pig",
+        tolower(health_status_clean) == "healthy" ~ "Healthy pig",
+        tolower(health_status_clean) == "healthy_diseased" ~ "Mix of Healthy and Diseased pigs",
+        TRUE ~ health_status_clean
+      )
+    )
+  cat("\n====== HEALTH STATUS FREQUENCIES ======\n")
+  print(table(data_clean$health_status_clean, useNA = "ifany"))
+}
+
+# -------- DIAGNOSTIC TYPE --------
+if("diag_type" %in% colnames(data_clean)) {
+  data_clean <- data_clean %>%
+    mutate(
+      diag_type_clean = str_trim(diag_type),
+      diag_type_clean = str_replace_all(diag_type_clean, "_", " "),
+      diag_type_clean = str_to_title(diag_type_clean),
+      diag_type_clean = ifelse(is.na(diag_type_clean) | diag_type_clean == "", 
+                               "Not Reported", 
+                               diag_type_clean)
+    )
+  cat("\n====== DIAGNOSTIC TYPE FREQUENCIES ======\n")
+  print(table(data_clean$diag_type_clean, useNA = "ifany"))
+}
+
+################################################################################
+#                      3. IMPROVED VISUALIZATION FUNCTIONS                     #
+################################################################################
+
+# Function to create donut chart without labels
+create_donut_chart <- function(data, var_name, title) {
+  # Prepare data
+  plot_data <- data %>%
+    mutate(!!sym(var_name) := ifelse(is.na(!!sym(var_name)), "Not Reported", as.character(!!sym(var_name)))) %>%
+    count(!!sym(var_name)) %>%
+    arrange(desc(n)) %>%
+    mutate(
+      percentage = n / sum(n) * 100,
+      !!sym(var_name) := factor(!!sym(var_name), levels = !!sym(var_name))
+    )
+  
+  # Create plot without any labels
+  p <- ggplot(plot_data, aes(x = 2, y = n, fill = !!sym(var_name))) +
+    geom_bar(stat = "identity", width = 1, color = "white", size = 0.8) +
+    coord_polar(theta = "y", start = 0) +
+    xlim(0.5, 2.5) +
+    theme_void() +
+    theme(
+      plot.title = element_text(hjust = 0.5, size = 13, face = "bold",
+                                margin = margin(b = 10)),
+      plot.background = element_rect(fill = "white", color = NA),
+      panel.background = element_rect(fill = "white", color = NA),
+      legend.position = "right",
+      legend.title = element_blank(),
+      legend.text = element_text(size = 8.5),
+      legend.key.size = unit(0.7, "cm"),
+      legend.background = element_rect(fill = "white", color = NA),
+      plot.margin = margin(10, 5, 10, 5) ,
+      aspect.ratio = 1
+    ) +
+    labs(title = title) +
+    scale_fill_manual(
+      values = colorRampPalette(c("#8DD3C7", "#FFFFB3", "#BEBADA", "#FB8072",
+                                  "#80B1D3", "#FDB462", "#B3DE69", "#FCCDE5",
+                                  "#D9D9D9", "#BC80BD", "#CCEBC5", "#FFED6F"))(
+                                    nrow(plot_data)),
+      labels = function(x) {
+        idx <- match(x, plot_data[[var_name]])
+        paste0(str_wrap(x, 20), " (",
+               sprintf("%.1f%%", plot_data$percentage[idx]), ")")
+      }
+    )
+  
+  return(p)
+}
+
+create_virus_donut_chart <- function(data, var_name, title) {
+  # Prepare data
+  plot_data <- data %>%
+    mutate(!!sym(var_name) := ifelse(is.na(!!sym(var_name)), "Not Reported", as.character(!!sym(var_name)))) %>%
+    count(!!sym(var_name)) %>%
+    arrange(desc(n)) %>%
+    mutate(
+      percentage = n / sum(n) * 100,
+      !!sym(var_name) := factor(!!sym(var_name), levels = !!sym(var_name))
+    )
+  
+  # Use pathogen_colors for viruses
+  virus_names <- as.character(plot_data[[var_name]])
+  fill_colors <- pathogen_colors[virus_names]
+  # For any viruses not in pathogen_colors, assign a default color
+  fill_colors[is.na(fill_colors)] <- "grey67"
+  names(fill_colors) <- virus_names
+  
+  # Create plot without any labels
+  p <- ggplot(plot_data, aes(x = 2, y = n, fill = !!sym(var_name))) +
+    geom_bar(stat = "identity", width = 1, color = "white", size = 0.8) +
+    coord_polar(theta = "y", start = 0) +
+    xlim(0.5, 2.5) +
+    theme_void() +
+    theme(
+      plot.title = element_text(hjust = 0.5, size = 13, face = "bold",
+                                margin = margin(b = 10)),
+      plot.background = element_rect(fill = "white", color = NA),
+      panel.background = element_rect(fill = "white", color = NA),
+      legend.position = "right",
+      legend.title = element_blank(),
+      legend.text = element_text(size = 8.5),
+      legend.key.size = unit(0.7, "cm"),
+      legend.background = element_rect(fill = "white", color = NA),
+      plot.margin = margin(10, 5, 10, 5),
+      aspect.ratio = 1
+    ) +
+    labs(title = title) +
+    scale_fill_manual(
+      values = fill_colors,
+      labels = function(x) {
+        idx <- match(x, plot_data[[var_name]])
+        paste0(str_wrap(x, 20), " (",
+               sprintf("%.1f%%", plot_data$percentage[idx]), ")")
+      }
+    )
+  
+  return(p)
+}
+
+create_sample_type_chart <- function(data, sample_cols, title) {
+  sample_summary <- data %>%
+    select(all_of(sample_cols)) %>%
+    summarise(across(everything(), ~sum(. == 1 | . == "1" | tolower(.) == "yes", na.rm = TRUE))) %>%
+    pivot_longer(everything(), names_to = "sample_type", values_to = "count") %>%
+    arrange(desc(count)) %>%
+    mutate(
+      sample_type = str_replace(sample_type, "^sample_", ""),
+      sample_type = str_to_title(str_replace_all(sample_type, "_", " ")),
+      # Change "intes" to "intestine"
+      sample_type = ifelse(tolower(sample_type) == "intes", "Intestine", sample_type),
+      percentage = count / nrow(data) * 100,
+      sample_type = factor(sample_type, levels = sample_type)
+    )
+  
+  p <- ggplot(sample_summary, aes(x = 2, y = count, fill = sample_type)) +
+    geom_bar(stat = "identity", width = 1, color = "white", size = 0.8) +
+    coord_polar(theta = "y", start = 0) +
+    xlim(0.5, 2.5) +
+    theme_void() +
+    theme(
+      plot.title = element_text(hjust = 0.5, size = 13, face = "bold",
+                                margin = margin(b = 10)),
+      plot.background = element_rect(fill = "white", color = NA),
+      panel.background = element_rect(fill = "white", color = NA),
+      legend.position = "right",
+      legend.title = element_blank(),
+      legend.text = element_text(size = 8.5),
+      legend.key.size = unit(0.7, "cm"),
+      legend.background = element_rect(fill = "white", color = NA),
+      plot.caption = element_text(size = 7.5, hjust = 0.5, color = "gray40",
+                                  margin = margin(t = 5)),
+      plot.margin = margin(10, 5, 10, 5) ,
+      aspect.ratio = 1
+    ) +
+    labs(title = title,
+         caption = "Note: Non-mutually exclusive categories") +
+    scale_fill_manual(
+      values = colorRampPalette(c("#8DD3C7", "#FFFFB3", "#BEBADA", "#FB8072",
+                                  "#80B1D3", "#FDB462", "#B3DE69"))(
+                                    nrow(sample_summary)),
+      labels = function(x) {
+        idx <- match(x, sample_summary$sample_type)
+        paste0(str_wrap(x, 20), " (",
+               sprintf("%.1f%%", sample_summary$percentage[idx]), ")")
+      }
+    )
+  
+  return(p)
+}
+
+# Function to create improved publication year bar chart
+create_pub_year_bar <- function(data, var_name, title) {
+  
+  plot_data <- data %>%
+    filter(!is.na(!!sym(var_name))) %>%
+    count(!!sym(var_name)) %>%
+    arrange(!!sym(var_name))
+  
+  p <- ggplot(plot_data, aes(x = factor(!!sym(var_name)), y = n)) +
+    geom_bar(stat = "identity", fill = "#f78fa1", color = "white", 
+             width = 0.75, alpha = 0.9) +
+    geom_text(aes(label = n),
+              vjust = -0.4, size = 3, fontface = "bold", color = "gray20") +
+    theme_minimal() +
+    theme(
+      plot.title = element_text(hjust = 0.5, size = 13, face = "bold",
+                                margin = margin(b = 10)),
+      plot.background = element_rect(fill = "white", color = NA),
+      panel.background = element_rect(fill = "white", color = NA),
+      panel.grid.major.x = element_blank(),
+      panel.grid.minor = element_blank(),
+      panel.grid.major.y = element_line(color = "gray90", size = 0.3),
+      axis.text.x = element_text(size = 9, color = "gray20"),
+      axis.text.y = element_text(size = 9, color = "gray20"),
+      axis.title = element_text(size = 10, face = "bold", color = "gray20"),
+      plot.margin = margin(15, 15, 15, 15)
+    ) +
+    labs(title = title,
+         x = "Publication Year",
+         y = "Number of Studies") +
+    scale_y_continuous(expand = expansion(mult = c(0, 0.12)))
+  
+  return(p)
+}
+
+################################################################################
+#                      4. CREATE INDIVIDUAL VISUALIZATIONS                     #
+################################################################################
+
+# Create output directory
+dir.create("figures/summary_charts", recursive = TRUE, showWarnings = FALSE)
+
+# Store plots in a list
+plot_list <- list()
+
+# 1. Main Virus
+if("main_virus_clean" %in% colnames(data_clean)) {
+  plot_list$main_virus <- create_virus_donut_chart(
+    data_clean,
+    "main_virus_clean",
+    "Main Virus Distribution"
+  )
+  ggsave("figures/summary_charts/main_virus_donut.jpg",
+         plot_list$main_virus, width = 5, height = 4, dpi = 300, bg = "white")
+  cat("✅ Saved: main_virus_donut.png\n")
+}
+
+# 2. Region
+if("region_clean" %in% colnames(data_clean)) {
+  plot_list$region <- create_donut_chart(
+    data_clean,
+    "region_clean",
+    "Study Region Distribution"
+  )
+  ggsave("figures/summary_charts/region_donut.jpg",
+         plot_list$region, width = 5, height = 4, dpi = 300, bg = "white")
+  cat("✅ Saved: region_donut.png\n")
+}
+
+# 3. Pig Type
+if("pig_type_clean" %in% colnames(data_clean)) {
+  plot_list$pig_type <- create_donut_chart(
+    data_clean,
+    "pig_type_clean",
+    "Pig Type Distribution"
+  )
+  ggsave("figures/summary_charts/pig_type_donut.jpg",
+         plot_list$pig_type, width = 5, height = 4, dpi = 300, bg = "white")
+  cat("✅ Saved: pig_type_donut.png\n")
+}
+
+# 4. Sample Type
+if(length(sample_cols) > 0) {
+  plot_list$sample_type <- create_sample_type_chart(
+    data_clean,
+    sample_cols,
+    "Sample Type Distribution"
+  )
+  ggsave("figures/summary_charts/sample_type_donut.jpg",
+         plot_list$sample_type, width = 5, height = 4, dpi = 300, bg = "white")
+  cat("✅ Saved: sample_type_donut.png\n")
+}
+
+# 5. Health Status
+if("health_status_clean" %in% colnames(data_clean)) {
+  plot_list$health_status <- create_donut_chart(
+    data_clean,
+    "health_status_clean",
+    "Health Status Distribution"
+  )
+  ggsave("figures/summary_charts/health_status_donut.jpg",
+         plot_list$health_status, width = 5, height = 4, dpi = 300, bg = "white")
+  cat("✅ Saved: health_status_donut.png\n")
+}
+
+# 6. Diagnostic Type
+if("diag_type_clean" %in% colnames(data_clean)) {
+  plot_list$diag_type <- create_donut_chart(
+    data_clean,
+    "diag_type_clean",
+    "Diagnostic Type Distribution"
+  )
+  ggsave("figures/summary_charts/diag_type_donut.jpg",
+         plot_list$diag_type, width = 5, height = 4, dpi = 300, bg = "white")
+  cat("✅ Saved: diag_type_donut.png\n")
+}
+
+# 7. Publication Year
+if("pub_year_clean" %in% colnames(data_clean)) {
+  plot_list$pub_year <- create_pub_year_bar(
+    data_clean,
+    "pub_year_clean",
+    "Publication Year Distribution"
+  )
+  yr_split <- data_clean %>% filter(!is.na(pub_year_clean)) %>% count(pub_year_clean, sample_independence)
+  plot_list$pub_year <- plot_list$pub_year +
+    geom_bar(data = yr_split, aes(x = factor(pub_year_clean), y = n, fill = sample_independence),
+             stat = "identity", color = "white", width = 0.75, alpha = 1, inherit.aes = FALSE) +
+    scale_fill_manual(values = c("Independent" = "#f78fa1", "Non-independent" = "grey60"),
+                      labels = c("Independent" = "Independent samples", "Non-independent" = "Non-independent samples"),
+                      name = NULL) +
+    theme(legend.position = "top", legend.text = element_text(size = 9))
+  ggsave("figures/summary_charts/pub_year_bar.jpg",
+         plot_list$pub_year, width = 8, height = 4, dpi = 300, bg = "white")
+  cat("✅ Saved: pub_year_bar.png\n")
+}
+
+################################################################################
+#                      5. CREATE IMPROVED COMBINED PANEL                       #
+################################################################################
+
+create_combined_panel <- function(plot_list, output_file) {
+  # Filter out NULL plots
+  valid_plots <- plot_list[!sapply(plot_list, is.null)]
+  if(length(valid_plots) == 0) {
+    cat("⚠ No valid plots to combine\n")
+    return(NULL)
+  }
+  n_plots <- length(valid_plots)
+  
+  # Simple 3x3 layout
+  layout_matrix <- rbind(
+    c(1, 2),
+    c(3, 4),
+    c(5, 6),   
+    c(7, 7)   
+  )
+  heights <- c(1.5, 1, 1, 1)
+  
+  # Arrange plots
+  combined_plot <- arrangeGrob(
+    grobs = valid_plots,
+    layout_matrix = layout_matrix,
+    heights = heights
+  )
+  
+  # Fixed dimensions for 3x3 layout
+  plot_width <- 10
+  plot_height <- 14
+  
+  # Save combined plot
+  ggsave(output_file,
+         combined_plot,
+         width = plot_width,
+         height = plot_height,
+         dpi = 300,
+         bg = "white")
+  
+  cat(paste0("✅ Combined panel saved: ", output_file, "\n"))
+  cat(paste0("   Dimensions: ", plot_width, " × ", plot_height,
+             " inches (", n_plots, " plots)\n"))
+  
+  return(combined_plot)
+}
+
+# Create combined panel
+combined_panel <- create_combined_panel(
+  plot_list,
+  "figures/Figure_4_surveillance_summary.jpg"
+)
+
+combined_panel <- create_combined_panel(
+  plot_list,
+  "figures/Figure_4_surveillance_summary.tiff"
+)
+
+combined_panel <- create_combined_panel(
+  plot_list,
+  "figures/Figure_4_surveillance_summary.pdf"
+)
+
+################################################################################
+#                      6. EXPORT SUMMARY TABLES                                #
+################################################################################
+
+# Create summary statistics
+summary_list <- list()
+
+if("main_virus_clean" %in% colnames(data_clean)) {
+  summary_list$main_virus <- data_clean %>%
+    count(main_virus_clean) %>%
+    mutate(percentage = round(n / sum(n) * 100, 2)) %>%
+    arrange(desc(n))
+}
+
+if("region_clean" %in% colnames(data_clean)) {
+  summary_list$region <- data_clean %>%
+    count(region_clean) %>%
+    mutate(percentage = round(n / sum(n) * 100, 2)) %>%
+    arrange(desc(n))
+}
+
+if("pub_year_clean" %in% colnames(data_clean)) {
+  summary_list$pub_year <- data_clean %>%
+    count(pub_year_clean) %>%
+    mutate(percentage = round(n / sum(n) * 100, 2)) %>%
+    arrange(pub_year_clean)
+}
+
+if("pig_type_clean" %in% colnames(data_clean)) {
+  summary_list$pig_type <- data_clean %>%
+    count(pig_type_clean) %>%
+    mutate(percentage = round(n / sum(n) * 100, 2)) %>%
+    arrange(desc(n))
+}
+
+if("health_status_clean" %in% colnames(data_clean)) {
+  summary_list$health_status <- data_clean %>%
+    count(health_status_clean) %>%
+    mutate(percentage = round(n / sum(n) * 100, 2)) %>%
+    arrange(desc(n))
+}
+
+if("diag_type_clean" %in% colnames(data_clean)) {
+  summary_list$diag_type <- data_clean %>%
+    count(diag_type_clean) %>%
+    mutate(percentage = round(n / sum(n) * 100, 2)) %>%
+    arrange(desc(n))
+}
+
+if(length(sample_cols) > 0) {
+  summary_list$sample_type <- data_clean %>%
+    select(all_of(sample_cols)) %>%
+    summarise(across(everything(), ~sum(. == 1 | . == "1" | tolower(.) == "yes", na.rm = TRUE))) %>%
+    pivot_longer(everything(), names_to = "sample_type", values_to = "count") %>%
+    mutate(
+      sample_type = str_replace(sample_type, "^sample_", ""),
+      sample_type = str_to_title(str_replace_all(sample_type, "_", " ")),
+      percentage = round(count / nrow(data_clean) * 100, 2)
+    ) %>%
+    arrange(desc(count))
+}
+
+# Save summary tables
+if(!is.null(summary_list$main_virus))
+  write.csv(summary_list$main_virus, "figures/summary_charts/summary_main_virus.csv", row.names = FALSE)
+if(!is.null(summary_list$region))
+  write.csv(summary_list$region, "figures/summary_charts/summary_region.csv", row.names = FALSE)
+if(!is.null(summary_list$pub_year))
+  write.csv(summary_list$pub_year, "figures/summary_charts/summary_pub_year.csv", row.names = FALSE)
+if(!is.null(summary_list$pig_type))
+  write.csv(summary_list$pig_type, "figures/summary_charts/summary_pig_type.csv", row.names = FALSE)
+if(!is.null(summary_list$health_status))
+  write.csv(summary_list$health_status, "figures/summary_charts/summary_health_status.csv", row.names = FALSE)
+if(!is.null(summary_list$diag_type))
+  write.csv(summary_list$diag_type, "figures/summary_charts/summary_diag_type.csv", row.names = FALSE)
+if(!is.null(summary_list$sample_type))
+  write.csv(summary_list$sample_type, "figures/summary_charts/summary_sample_type.csv", row.names = FALSE)
+
+cat("\n✅ All summary tables exported to figures/summary_charts/\n")
+
+## ========================================================================== ##
+### ------------------------- VIRUS LEVEL SUMMARY ---------------------------###
+
+data_surv_single <- read.csv("data/data_surv_single_20260802.csv", stringsAsFactors = FALSE)
+library(dplyr)
+
+# **FILTER OUT LOW QUALITY STUDIES**
+data_surv_single <- data_surv_single %>%
+  filter(study_quality != "Low")
+
+# Summarize data at virus level
+virus_summary <- data_surv_single %>%
+  group_by(virus) %>%
+  summarise(
+    number_of_studies = n_distinct(pub_ID),
+    total_positive = sum(positive_sample, na.rm = TRUE),
+    total_sample_size = sum(sample_size, na.rm = TRUE),
+    avg_sample_per_study = total_sample_size / number_of_studies,
+    avg_sample_per_province = total_sample_size / n_distinct(province),
+    earliest_sampling_year = min(sampling_year, na.rm = TRUE),
+    latest_sampling_year = max(sampling_year, na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  arrange(desc(total_sample_size))
+
+# View the summary
+print(virus_summary)
+
+## -------------------------- PREPARING DATASETS ---------------------------- ##
+# 1. Clean data
+data_surv_single <- data_surv_single %>%
+  mutate(
+    virus = trimws(virus),
+    province = trimws(province)
+  )
+
+# 2. Calculate virus prevalence
+virus_freq <- data_surv_single %>%
+  count(virus, name = "n") %>%
+  mutate(freq = n / nrow(data_surv_single))
+
+# 3. Identify viruses below threshold
+low_freq_viruses <- virus_freq %>%
+  filter(freq < 0.01) %>%
+  pull(virus)
+
+# 4. Group viruses
+data_surv_single <- data_surv_single %>%
+  mutate(
+    virus_group = case_when(
+      virus %in% c("PCV2", "PCV3", "PCV4") ~ "PCV",
+      virus %in% c("TTV", "TTSuV") ~ "TTV",
+      virus %in% low_freq_viruses ~ "Others",
+      TRUE ~ virus
+    )
+  )
+
+unique(data_surv_single$virus_group)
+
+# Summarize data by pathogen → year → province
+surv_df <- data_surv_single %>%
+  group_by(diag_type, virus, pub_ID, pig_type) %>%
+  summarise(
+    total_positive_sample = sum(positive_sample, na.rm = TRUE),
+    total_sample_size = sum(sample_size, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+## ----------------- creating datasets for meta-analysis -------------------- ##
+library(dplyr)
+columns_to_keep <- c("pub_ID", "region", "province", "pig_type", "health_status",
+                     "sample_type", "sampling_year", "positive_sample", "season",
+                     "subtype_strain", "strain_detail", "sample_size", "diag_test",
+                     "diag_test_details", "co.infection", "farm_size", "vaccination",
+                     "independent_sample", "remarks", "study_quality")
+
+# Get unique combinations of diag_type and virus
+unique_combos <- data_surv_single %>%
+  distinct(diag_type, virus)
+
+# Loop through each combination and create datasets in the workspace
+for (i in seq_len(nrow(unique_combos))) {
+  
+  diag_val <- unique_combos$diag_type[i]
+  virus_val <- unique_combos$virus[i]
+  
+  # Special handling for IAV: create separate datasets for each subtype_strain
+  if (virus_val == "IAV") {
+    
+    # Get unique subtype strains for IAV
+    subtype_list <- data_surv_single %>%
+      filter(diag_type == diag_val, virus == virus_val) %>%
+      pull(subtype_strain) %>%
+      unique() %>%
+      na.omit()
+    
+    # Loop through each subtype and create separate datasets
+    for (subtype in subtype_list) {
+      
+      subset_data <- data_surv_single %>%
+        filter(diag_type == diag_val, virus == virus_val, subtype_strain == subtype) %>%
+        select(all_of(columns_to_keep))
+      
+      # Create clean object name: df_diag_virus_subtype
+      object_name <- paste0("df_",
+                            gsub("[^A-Za-z0-9]+", "_", diag_val), "_",
+                            gsub("[^A-Za-z0-9]+", "_", virus_val), "_",
+                            gsub("[^A-Za-z0-9]+", "_", subtype))
+      
+      # Assign to workspace
+      assign(object_name, subset_data, envir = .GlobalEnv)
+    }
+    
+  } else {
+    # For all other viruses, create one dataset per diag_type + virus
+    subset_data <- data_surv_single %>%
+      filter(diag_type == diag_val, virus == virus_val) %>%
+      select(all_of(columns_to_keep))
+    
+    object_name <- paste0("df_",
+                          gsub("[^A-Za-z0-9]+", "_", diag_val), "_",
+                          gsub("[^A-Za-z0-9]+", "_", virus_val))
+    
+    assign(object_name, subset_data, envir = .GlobalEnv)
+  }
+}
+
+## --------------------- preparing data for mapping ------------------------- ##
+
+library(dplyr)
+library(tidyr)
+library(readr)      
+library(stringi)   
+
+# step 0. Ensure UTF-8 Compatibility
+try(Sys.setlocale("LC_ALL", "en_US.UTF-8"), silent = TRUE)
+try(Sys.setlocale("LC_CTYPE", "en_US.UTF-8"), silent = TRUE)
+
+data_surv_single <- data_surv_single %>%
+  mutate(across(where(is.character), ~ enc2utf8(.)))
+
+bad_rows <- data_surv_single %>%
+  filter(!stri_enc_isutf8(province) | !stri_enc_isutf8(virus_group))
+
+if (nrow(bad_rows) > 0) {
+  message("⚠️ Found non-UTF8 characters in the dataset. Automatically fixing...")
+  data_surv_single <- data_surv_single %>%
+    mutate(across(where(is.character), ~ stri_encode(., "", "UTF-8")))
+}
+
+# step 1. Split the dataframe into two based on diag_type
+data_surv_single_molec <- data_surv_single %>% 
+  filter(diag_type == "molecular")
+
+data_surv_single_sero <- data_surv_single %>%
+  filter(diag_type == "serological")
+
+# step 2. create a function for province-Level Summary
+library(dplyr)
+library(tidyr)
+
+
+process_province_data <- function(data) {
+  # Filter only independent samples
+  data <- data %>%
+    filter(independent_sample == "yes")
+  
+  if (nrow(data) == 0) {
+    warning(paste("No independent samples found for", title))
+    return(NULL)
+  }
+  # Step 2: Province-Level Summary
+  province_profile <- data %>%
+    group_by(province) %>%
+    summarise(
+      frequency_pub_ID = n_distinct(pub_ID),   # Unique publications
+      frequency_virus_studied = n_distinct(virus), # Unique virus groups studied
+      frequency_virus_detected = n_distinct(virus[positive_sample > 0]),
+      sample_number = sum(sample_size, na.rm = TRUE),
+      total_positive = sum(positive_sample, na.rm = TRUE),
+      average_prevalence = ifelse(sample_number > 0, total_positive / sample_number, NA),
+      min_sampling_year = min(sampling_year, na.rm = TRUE),  # Earliest year
+      max_sampling_year = max(sampling_year, na.rm = TRUE),  # Newest year
+      .groups = "drop"
+    )
+  
+  # Step 3: Positive sample per Virus Group per Province
+  virus_group_profile <- data %>%
+    mutate(
+      virus_group_mod = case_when(
+        virus_group == "IAV" & grepl("H1N1", subtype_strain, ignore.case = TRUE) ~ "IAV_H1N1",
+        virus_group == "PCV" & grepl("PCV2", virus, ignore.case = TRUE) ~ "PCV2",
+        virus_group == "PCV" & grepl("PCV3", virus, ignore.case = TRUE) ~ "PCV3",
+        TRUE ~ virus_group
+      )
+    ) %>%
+    group_by(province, virus_group_mod) %>%
+    summarise(positive_sample_group = sum(positive_sample, na.rm = TRUE), .groups = "drop") %>%
+    pivot_wider(
+      names_from = virus_group_mod,
+      values_from = positive_sample_group,
+      values_fill = list(positive_sample_group = 0)
+    ) %>%
+    select(-any_of(c("IAV", "PCV")))
+  
+  # Step 4: Weighted Average Prevalence per Virus Group per Province
+  virus_group_prevalence <- data %>%
+    mutate(
+      virus_group_mod = case_when(
+        virus_group == "IAV" & grepl("H1N1", subtype_strain, ignore.case = TRUE) ~ "IAV_H1N1",
+        virus_group == "PCV" & grepl("PCV2", virus, ignore.case = TRUE) ~ "PCV2",
+        virus_group == "PCV" & grepl("PCV3", virus, ignore.case = TRUE) ~ "PCV3",
+        TRUE ~ virus_group
+      )
+    ) %>%
+    group_by(province, virus_group_mod) %>%
+    summarise(
+      avg_prevalence = sum(positive_sample, na.rm = TRUE) / sum(sample_size, na.rm = TRUE),
+      .groups = "drop"
+    ) %>%
+    pivot_wider(
+      names_from = virus_group_mod,
+      values_from = avg_prevalence,
+      names_prefix = "avg_prev_",
+      values_fill = list(avg_prevalence = 0)
+    )
+  
+  # Step 5: Merge All Profiles
+  province_virus_profile <- province_profile %>%
+    left_join(virus_group_profile, by = "province") %>%
+    left_join(virus_group_prevalence, by = "province")
+  
+  return(province_virus_profile)
+}
+
+# step 3. apply this function to each dataset
+province_profile_molec <- process_province_data(data_surv_single_molec)
+province_profile_sero <- process_province_data(data_surv_single_sero)
+
+##----------------------------- SPATIAL MAPPING ------------------------------##
+
+library(tidyverse)
+library(patchwork)
+library(sf)
+library(dplyr)
+library(ggplot2)
+library(readr)
+
+## --------- Shapefile --------
+canon <- function(x) {
+  x <- as.character(x)
+  x <- iconv(x, to = "ASCII//TRANSLIT")
+}
+
+normalize_adm1 <- function(x) {
+  x <- trimws(as.character(x))
+  x <- gsub("\\s*\\(.*\\)$", "", x)
+  x <- gsub("\\s+(Province|Municipality|Special Administrative Region|Autonomous Region)$", "", x, ignore.case = TRUE)
+  x <- gsub("^Xizang$", "Tibet", x, ignore.case = TRUE)
+  x <- gsub("^Macao.*$", "Macau", x, ignore.case = TRUE)
+  x <- gsub("^Hong\\s*Kong.*$", "Hong Kong", x, ignore.case = TRUE)
+  x
+}
+
+collapse_levels <- function(x, n_min = 50) {
+  x <- forcats::fct_explicit_na(factor(x), na_level = "unknown")
+  tab <- table(x); rare <- names(tab)[tab < n_min]
+  forcats::fct_collapse(x, Other = rare)
+}
+
+# Define the load shapefile snippet as a function
+load_shapefile <- function() {
+  shp_path <- "arcgis/shapefile/chn_admbnda_adm1_ocha_2020.shp"
+  prov_col <- "ADM1_EN"
+  china <- sf::st_read(shp_path, quiet = TRUE) %>%
+    mutate(
+      province_shp = normalize_adm1(.data[[prov_col]]),
+      province_shp = dplyr::case_when(
+        province_shp == "Guangxi Zhuang" ~ "Guangxi",
+        province_shp == "Xinjiang Uygur" ~ "Xinjiang",
+        province_shp == "Ningxia Hui" ~ "Ningxia",
+        province_shp == "Nei Mongol" ~ "Inner Mongolia",
+        province_shp == "Xizang" ~ "Tibet",
+        province_shp == "Taiwan" ~ "Taiwan",
+        province_shp == "Hong Kong" ~ "Hong Kong",
+        province_shp == "Macau" ~ "Macau",
+        TRUE ~ province_shp
+      ),
+      prov_key = canon(province_shp)
+    )
+  return(china)
+}
+
+china <- load_shapefile()
+
+##-------------------------- create plot functions -------------------------- ##
+
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+library(sf)
+library(patchwork)
+# install.packages("ragg")
+library(ragg)
+
+# Load the shapefile
+china <- load_shapefile()
+
+# Define function to create and plot maps
+create_sample_plot <- function(data, value_col, title, legend_name, china, data_type) {
+  data_to_plot <- china %>%
+    left_join(data, by = c("province_shp" = "province")) %>%
+    mutate(temp_value = replace_na(.data[[value_col]], NA)) %>%
+    mutate(
+      temp_value = ifelse(province_shp %in% c("Taiwan", "Hong Kong", "Macau"), NA, temp_value)
+    )
+  
+  map_plot <- ggplot(data = data_to_plot) +
+    geom_sf(aes(fill = temp_value)) +
+    scale_fill_viridis_c(
+      option = "plasma",
+      direction = -1,
+      na.value = "grey85",
+      name = legend_name,
+      n.breaks = 5,
+      limits = c(1, 70000)
+    ) +
+    # Keep same base size, specify base_family for consistent TIFF text rendering
+    theme_minimal(base_size = 14, base_family = "sans") +
+    labs(
+      title = title,
+      subtitle = paste(data_type, "detection")
+    )
+  
+  return(map_plot)
+}
+
+# Define function to create and plot maps
+create_virus_no_plot <- function(data, value_col, title, legend_name, china, data_type) {
+  data_to_plot <- china %>%
+    left_join(data, by = c("province_shp" = "province")) %>%
+    mutate(temp_value = replace_na(.data[[value_col]], NA)) %>%
+    mutate(
+      temp_value = ifelse(province_shp %in% c("Taiwan", "Hong Kong", "Macau"), NA, temp_value)
+    )
+  
+  map_plot <- ggplot(data = data_to_plot) +
+    geom_sf(aes(fill = temp_value)) +
+    scale_fill_viridis_c(
+      option = "plasma",
+      direction = -1,
+      na.value = "grey85",
+      name = legend_name,
+      n.breaks = 4,
+      limits = c(1, 20)
+    ) +
+    # Keep same base size, specify base_family for consistent TIFF text rendering
+    theme_minimal(base_size = 14, base_family = "sans") +
+    labs(
+      title = title,
+      subtitle = paste(data_type, "detection")
+    )
+  
+  return(map_plot)
+}
+
+# --------- Create and plots for total samples and total distinct viruses
+total_virus_map_molec <- create_virus_no_plot(
+  province_profile_molec, "frequency_virus_detected",
+  "Number of distinct viruses detected", "Frequency", china, "Molecular")
+
+sample_number_map_molec <- create_sample_plot(
+  province_profile_molec, "sample_number",
+  "Total pig samples by province", "Total samples", china, "Molecular")
+
+total_virus_map_sero <- create_virus_no_plot(
+  province_profile_sero, "frequency_virus_detected",
+  "Number of distinct viruses detected", "Frequency", china, "Serological")
+
+sample_number_map_sero <- create_sample_plot(
+  province_profile_sero, "sample_number",
+  "Total pig samples by province", "Total samples", china, "Serological")
+
+print(total_virus_map_molec)
+print(sample_number_map_molec)
+print(total_virus_map_sero)
+print(sample_number_map_sero)
+
+# ----- Combine plots with patchwork -----
+layout <- "
+AB
+CD
+"
+
+combined_descriptive_plots <- sample_number_map_molec + sample_number_map_sero +
+  total_virus_map_molec + total_virus_map_sero +
+  plot_layout(design = layout, guides = "collect") +
+  plot_annotation(tag_levels = "A") &
+  theme(
+    legend.position = "right",
+    plot.background = element_rect(fill = "white", color = NA),
+    panel.spacing = unit(0.5, "lines"),
+    text = element_text(family = "sans")  # ensure consistent font family in TIFF
+  )
+
+print(combined_descriptive_plots)
+
+## ========================================================================== ##
+###--------------------  PROVINCIAL VIRUS DISTRIBUTION ----------------------###
+
+library(tidyverse)
+library(ggplot2)
+library(RColorBrewer)
+library(patchwork)
+library(sf)
+
+canon <- function(x) {
+  x <- as.character(x)
+  x <- iconv(x, to = "ASCII//TRANSLIT")
+  return(x)
+}
+
+normalize_adm1 <- function(x) {
+  x <- trimws(as.character(x))
+  x <- gsub("\\s*\\(.*\\)$", "", x)
+  x <- gsub("\\s+(Province|Municipality|Special Administrative Region|Autonomous Region)$", "", x, ignore.case = TRUE)
+  x <- gsub("^Xizang$", "Tibet", x, ignore.case = TRUE)
+  x <- gsub("^Macao.*$", "Macau", x, ignore.case = TRUE)
+  x <- gsub("^Hong\\s*Kong.*$", "Hong Kong", x, ignore.case = TRUE)
+  return(x)
+}
+
+load_shapefile <- function() {
+  shp_path <- "arcgis/shapefile/chn_admbnda_adm1_ocha_2020.shp"
+  prov_col <- "ADM1_EN"
+  china <- sf::st_read(shp_path, quiet = TRUE) %>%
+    mutate(
+      province_shp = normalize_adm1(.data[[prov_col]]),
+      province_shp = dplyr::case_when(
+        province_shp == "Guangxi Zhuang" ~ "Guangxi",
+        province_shp == "Xinjiang Uygur" ~ "Xinjiang",
+        province_shp == "Ningxia Hui" ~ "Ningxia",
+        province_shp == "Nei Mongol" ~ "Inner Mongolia",
+        province_shp == "Xizang" ~ "Tibet",
+        province_shp == "Taiwan" ~ "Taiwan",
+        province_shp == "Hong Kong" ~ "Hong Kong",
+        province_shp == "Macau" ~ "Macau",
+        TRUE ~ province_shp
+      ),
+      prov_key = canon(province_shp)
+    )
+  return(china)
+}
+
+## -- prepare data --
+
+process_province_virus_data <- function(data, diag_type) {
+  # Step 1: Clean data
+  data <- data %>%
+    mutate(
+      virus = trimws(virus),
+      province = trimws(province),
+      positive_sample = as.numeric(positive_sample)  # Ensure positive_sample is numeric
+    )
+  
+  if (diag_type == "molecular") {
+    # Step 2: Calculate virus prevalence for molecular data
+    virus_freq <- data %>%
+      count(virus, name = "n") %>%
+      mutate(freq = n / nrow(data))
+    
+    # Step 3: Identify viruses below threshold for molecular data
+    low_freq_viruses <- virus_freq %>%
+      filter(freq < 0.01) %>%  # 1% threshold
+      pull(virus)
+  } else {
+    # No threshold for serological data
+    low_freq_viruses <- character(0)
+  }
+  
+  # Step 4: Group viruses
+  data <- data %>%
+    mutate(
+      virus_group = case_when(
+        virus %in% c("PCV2", "PCV3", "PCV4") ~ "PCV",
+        virus %in% c("TTV", "TTSuV") ~ "TTV",
+        virus %in% low_freq_viruses ~ "Others",
+        TRUE ~ virus
+      )
+    )
+  
+  # Step 5: Process data
+  virus_group_profile <- data %>%
+    mutate(
+      virus_group_mod = case_when(
+        virus_group == "IAV" & grepl("H1N1", subtype_strain, ignore.case = TRUE) ~ "IAV_H1N1",
+        virus_group == "PCV" & grepl("PCV2", virus, ignore.case = TRUE) ~ "PCV2",
+        virus_group == "PCV" & grepl("PCV3", virus, ignore.case = TRUE) ~ "PCV3",
+        TRUE ~ virus_group
+      )
+    ) %>%
+    group_by(province, virus_group_mod) %>%
+    summarise(positive_sample_group = sum(positive_sample, na.rm = TRUE), .groups = "drop") %>%
+    pivot_wider(
+      names_from = virus_group_mod,
+      values_from = positive_sample_group,
+      values_fill = list(positive_sample_group = 0)
+    ) %>%
+    select(-any_of(c("IAV", "PCV")))
+  
+  return(virus_group_profile)
+}
+
+province_virus_profile_molec <- process_province_virus_data(data_surv_single_molec, "molecular")
+province_virus_profile_sero <- process_province_virus_data(data_surv_single_sero, "serological")
+
+## ----- create plotting function
+
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+library(sf)
+library(patchwork)
+library(ggrepel)
+library(ragg)   # for consistent, high-quality TIFF output
+library(grid)   # for unit()
+
+china <- load_shapefile()
+
+create_combined_plot <- function(data, data_2, colors, china, output_file, scale_max = 25000) {
+  # Prepare the wide-format province dataset
+  virus_cols <- setdiff(colnames(data), "province")
+  data_long <- data %>%
+    pivot_longer(cols = all_of(virus_cols), names_to = "virus", values_to = "count") %>%
+    mutate(count = as.numeric(count)) %>%
+    group_by(province) %>%
+    mutate(perc = 100 * count / sum(count, na.rm = TRUE)) %>%
+    ungroup()
+  
+  # Order viruses by total percentage across all provinces (descending)
+  virus_order <- data_long %>%
+    group_by(virus) %>%
+    summarise(total_perc = sum(perc, na.rm = TRUE), .groups = "drop") %>%
+    arrange(desc(total_perc)) %>%
+    pull(virus)
+  
+  # Apply factor levels based on overall percentage
+  data_long <- data_long %>%
+    mutate(virus = factor(virus, levels = virus_order))
+  
+  # Use the province_profile dataset for province_positive
+  province_positive <- data_2 %>%
+    mutate(total_positive = as.numeric(total_positive)) %>%
+    group_by(province) %>%
+    summarise(total_positive = sum(total_positive, na.rm = TRUE), .groups = "drop") %>%
+    mutate(prov_key = canon(province))
+  
+  # Merge with shapefile data
+  china_map <- china %>%
+    left_join(province_positive, by = c("province_shp" = "prov_key")) %>%
+    mutate(total_positive = ifelse(is.na(total_positive), 0, total_positive)) %>%
+    mutate(
+      total_positive = ifelse(province_shp %in% c("Taiwan", "Hong Kong", "Macau"), NA, total_positive)
+    )
+  
+  # Create donut chart
+  donut_chart <- ggplot(data_long, aes(x = 2, y = perc, fill = virus)) +
+    annotate("rect", xmin = 1.3, xmax = 1.7, ymin = -Inf, ymax = Inf, fill = "white", color = NA) +
+    geom_bar(stat = "identity", width = 1, color = "white") +
+    coord_polar(theta = "y") +
+    xlim(0.5, 2.5) +
+    facet_wrap(~ province, ncol = 6) +
+    scale_fill_manual(values = colors) +
+    theme_void() +
+    theme(
+      strip.text  = element_text(size = 16, family = "sans"),
+      legend.position = "right",
+      legend.title = element_text(size = 16, family = "sans"),
+      legend.text  = element_text(size = 16, family = "sans"),
+      plot.title   = element_text(size = 16, family = "sans"),
+      plot.subtitle= element_text(size = 16, family = "sans"),
+      plot.caption = element_text(size = 16, family = "sans"),
+      plot.tag     = element_text(size = 16, family = "sans")
+    ) +
+    guides(fill = guide_legend(title = "Virus"))
+  
+  # China map
+  china_plot <- ggplot(china_map) +
+    geom_sf(aes(fill = total_positive), color = "black", size = 0.2) +
+    geom_text_repel(
+      aes(label = province_shp, geometry = geometry),
+   #  color = ifelse(china_map$province_shp %in% c("Sichuan", "Guangxi", "Guangdong", "Henan"), "white", "black"),
+      color = ifelse(china_map$province_shp %in% c("Shandong"), "white", "black"),
+      stat = "sf_coordinates",
+      min.segment.length = 0,
+      size = 3
+    ) +
+    scale_fill_viridis_c(
+      name = "Total positive samples by province",
+      option = "C",
+      direction = -1,
+      na.value = "grey85",
+      limits = c(0, scale_max),
+      guide = guide_colorbar(
+        barheight = unit(5, "cm"),
+        barwidth  = unit(0.5, "cm"),
+        title.position = "top",
+        title.hjust = 0,
+        title.theme = element_text(
+          size = 14, family = "sans",
+          margin = margin(b = 15)
+        )
+      )
+    ) +
+    theme(
+      panel.background = element_rect(fill = "white", color = NA),
+      panel.grid.major = element_line(color = "grey80", size = 0.3),
+      panel.grid.minor = element_line(color = "grey90", size = 0.2),
+      legend.position = "right",
+      legend.title = element_text(size = 16, family = "sans"),
+      legend.text  = element_text(size = 16, family = "sans"),
+      plot.margin  = margin(1, 1, 1, 1, "cm")
+    ) +
+    labs(fill = "Total positive samples by province")
+  
+  # Combine plots using patchwork
+  layout <- "
+  AAAAAAAAA
+  AAAAAAAAA
+  AAAAAAAAA
+  BBBBBBBBB
+  BBBBBBBBB
+  BBBBBBBBB
+  BBBBBBBBB
+  "
+  combined_plot <- china_plot + donut_chart +
+    plot_layout(design = layout, guides = "collect") +
+    plot_annotation(tag_levels = "A") &
+    theme(
+      legend.position = "right",
+      plot.background = element_rect(fill = "white", color = NA),
+      panel.spacing = unit(0.5, "lines"),
+      text = element_text(family = "sans")
+    )
+  
+  # Save combined plot - ggsave automatically detects format from extension
+  ggsave(
+    filename = output_file,
+    plot = combined_plot,
+    width = 15,
+    height = 18,
+    units = "in",
+    dpi = 300,
+    bg = "white"
+  )
+  
+  return(combined_plot)
+}
+
+## Unified color palette for all viruses
+pathogen_colors <- c(
+  # Core viruses (consistent across panels)
+  PBoV = "darkorange4",
+  PoRV = "brown2",
+  PKoV = "salmon2",
+  CSFV = "hotpink",
+  TGEV = "brown4",
+  HEV = "darkgreen",
+  IAV_H1N1 = "darkorange1",
+  IAV = "darkorange3",
+  PCV2 = "darkgoldenrod1",
+  PCV3 = "yellowgreen",
+  PCV4 = "hotpink2",
+  PDCoV = "red3",
+  PEDV = "cyan3",
+  PRRSV = "blue3",
+  PRV = "purple4",
+  SIV = "darkorange",
+  
+  # Molecular-specific viruses
+  PEV = "violet",
+  PTV = "turquoise4",
+  TTV = "goldenrod4",
+  PAstV = "cyan4",
+  MRV2 = "magenta3",
+  PSV = "salmon4",
+  PToV = "aquamarine2",
+  
+  # Serological-specific viruses
+  AIV = "orchid3",
+  EMCV = "steelblue4",
+  SaV = "tan3",
+  PPV = "seagreen4",
+  SFTSV = "plum3",
+  GETV = "bisque1",
+  JEV = "lightblue3",
+  ASFV = "firebrick",
+  PCLV = "rosybrown2",
+  PHEV = "lightsteelblue",
+  
+  # Others category
+  Others = "grey67",
+  Multiple = "slategray1"
+)
+
+## 3. Create molecular combined plots
+pathogen_molec_colors <- pathogen_colors
+
+## 4. Create serological combined plots
+pathogen_sero_colors <- pathogen_colors
+
+## -------- export
+## molecular 
+
+combined_donut_map_molec <- create_combined_plot(
+  data = province_virus_profile_molec,
+  data_2 = province_profile_molec,
+  scale_max = ceiling(max(province_profile_molec$total_positive, na.rm = TRUE) / 1000) * 1000,
+  colors = pathogen_molec_colors,
+  china = china,
+  output_file = "figures/Figure_7_province_virus_profile_molec.tiff"
+)
+
+combined_donut_map_molec <- create_combined_plot(
+  data = province_virus_profile_molec,
+  data_2 = province_profile_molec,
+  scale_max = ceiling(max(province_profile_molec$total_positive, na.rm = TRUE) / 1000) * 1000,
+  colors = pathogen_molec_colors,
+  china = china,
+  output_file = "figures/Figure_7_province_virus_profile_molec.jpg"
+)
+
+combined_donut_map_molec <- create_combined_plot(
+  data = province_virus_profile_molec,
+  data_2 = province_profile_molec,
+  scale_max = ceiling(max(province_profile_molec$total_positive, na.rm = TRUE) / 1000) * 1000,
+  colors = pathogen_molec_colors,
+  china = china,
+  output_file = "figures/Figure_7_province_virus_profile_molec.pdf"
+)
+
+## serological
+
+combined_donut_map_sero <- create_combined_plot(
+  data = province_virus_profile_sero,
+  data_2 = province_profile_sero,
+  colors = pathogen_sero_colors,
+  china = china,
+  output_file = "figures/Figure_8_province_virus_profile_sero.tiff"
+)
+
+combined_donut_map_sero <- create_combined_plot(
+  data = province_virus_profile_sero,
+  data_2 = province_profile_sero,
+  colors = pathogen_sero_colors,
+  china = china,
+  output_file = "figures/Figure_8_province_virus_profile_sero.jpg"
+)
+
+combined_donut_map_sero <- create_combined_plot(
+  data = province_virus_profile_sero,
+  data_2 = province_profile_sero,
+  colors = pathogen_sero_colors,
+  china = china,
+  output_file = "figures/Figure_8_province_virus_profile_sero.pdf"
+)
+
+#print(combined_donut_map_sero)
+
+## ========================================================================== ##
+## -------------------------- CO-DETECTION DATA ----------------------------- ##
+## ========================================================================== ##
+
+#library(devtools)
+#install_github("jokergoo/ComplexHeatmap")
+
+library(dplyr)
+library(tidyr)
+library(readr)
+library(stringr)
+library(ComplexHeatmap)
+library(ggplot2)
+
+data_coinf <- read.csv("data/data_coinfection.csv", stringsAsFactors = FALSE)
+# reports excluded before data extraction (no province-level data, or excluded datasets) are not part of the 196
+codet_not_extracted <- c("S005", "S013", "S021", "S051", "S089", "S284", "S301")
+data_coinf <- data_coinf %>% filter(!study_ID %in% codet_not_extracted)
+try(Sys.setlocale("LC_ALL", "en_US.UTF-8"), silent = TRUE)
+
+data_coinf <- data_coinf %>%
+  mutate(across(where(is.character), ~ enc2utf8(.)))
+
+data_coinf <- data_coinf %>%
+  filter(province != "Multiple")
+
+# Clean and standardize virus names
+data_coinf <- data_coinf %>%
+  mutate(across(virus_1:virus_4, ~ str_squish(.) %>% na_if(""))) %>%
+  # Combine TTSuV1 and TTSuV2 into TTSuV
+  mutate(across(virus_1:virus_4, ~ case_when(
+    . %in% c("TTSuV1", "TTSuV2") ~ "TTSuV",
+    TRUE ~ .
+  ))) %>%
+  # Combine PPV2, PPV6, PPV7 into PPV
+  mutate(across(virus_1:virus_4, ~ case_when(
+    . %in% c("PPV2", "PPV6", "PPV7") ~ "PPV",
+    TRUE ~ .
+  )))
+
+# After combining, we need to remove duplicates within each row
+# (e.g., if someone had both TTSuV1 and TTSuV2, now they have TTSuV twice)
+data_coinf <- data_coinf %>%
+  rowwise() %>%
+  mutate(
+    # Get unique viruses for each row
+    unique_viruses = list(unique(na.omit(c_across(virus_1:virus_4)))),
+    unique_viruses = list(unique_viruses[unique_viruses != ""]),
+    # Reassign to virus columns
+    virus_1 = ifelse(length(unique_viruses) >= 1, unique_viruses[[1]], NA_character_),
+    virus_2 = ifelse(length(unique_viruses) >= 2, unique_viruses[[2]], NA_character_),
+    virus_3 = ifelse(length(unique_viruses) >= 3, unique_viruses[[3]], NA_character_),
+    virus_4 = ifelse(length(unique_viruses) >= 4, unique_viruses[[4]], NA_character_)
+  ) %>%
+  ungroup() %>%
+  select(-unique_viruses)
+
+# Now create coinfection_group with cleaned data
+data_coinf <- data_coinf %>%
+  mutate(across(virus_1:virus_4, ~ str_squish(.) %>% na_if(""))) %>%
+  unite("coinfection_group", virus_1:virus_4, sep = "_", na.rm = TRUE,
+        remove = FALSE) %>%
+  mutate(
+    coinfection_group = gsub("_{2,}", "_", coinfection_group),
+    coinfection_group = gsub("^_|_$", "", coinfection_group)
+  ) %>%
+  filter(coinfection_group != "")
+
+###---- summarize data -----
+coinf_unique_pub_ID <- data_coinf %>% distinct(pub_ID) %>% nrow()
+coinf_pub_ID_frequency <- data_coinf %>%
+  filter(!is.na(pub_ID), pub_ID != "") %>%
+  count(pub_ID, name = "frequency") %>%
+  arrange(desc(frequency))
+
+coinf_top5_viruses <- data_coinf %>%
+  select(virus_1:virus_4) %>%
+  pivot_longer(everything(), names_to = "virus_col", values_to = "virus") %>%
+  mutate(virus = stringr::str_squish(virus)) %>%
+  filter(!is.na(virus), virus != "") %>%
+  count(virus, name = "frequency") %>%
+  arrange(desc(frequency)) %>%
+  slice_head(n = 5)
+
+coinf_top5_coinf_group <- data_coinf %>%
+  filter(!is.na(coinfection_group), coinfection_group != "") %>%
+  count(coinfection_group, name = "frequency") %>%
+  arrange(desc(frequency)) %>%
+  mutate(percent = frequency / sum(frequency)) %>%
+  slice_head(n = 5)
+
+coinf_unique_pub_ID
+head(coinf_pub_ID_frequency, 10)
+coinf_top5_viruses
+coinf_top5_coinf_group
+
+## ------------------------ PREPARING PROFILE DATA -------------------------- ##
+coinf_province_coinf_year <- data_coinf %>%
+  group_by(province, coinfection_group, sampling_year) %>%
+  summarise(
+    sample_number = sum(sample_size, na.rm = TRUE),
+    total_positive = sum(positive_sample, na.rm = TRUE),
+    prevalence = ifelse(sample_number > 0, total_positive / sample_number, NA),
+    .groups = "drop"
+  )
+
+coinf_province_coinf_summary <- coinf_province_coinf_year %>%
+  mutate(
+    year_prev = paste0(sampling_year, "(", round(prevalence * 100, 1), "%)")
+  ) %>%
+  group_by(province, coinfection_group) %>%
+  summarise(
+    coinfection_profile = paste(year_prev, collapse = ", "),
+    .groups = "drop"
+  )
+
+coinf_province_coinf_wide <- coinf_province_coinf_summary %>%
+  pivot_wider(
+    id_cols = province,
+    names_from = coinfection_group,
+    values_from = coinfection_profile,
+    values_fill = "No data"
+  )
+
+coinf_province_coinf_stats <- data_coinf %>%
+  group_by(province) %>%
+  summarise(
+    total_coinfection_types = n_distinct(coinfection_group),
+    total_coinfection_cases = sum(positive_sample, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+coinf_province_coinf_profile <- coinf_province_coinf_stats %>%
+  left_join(coinf_province_coinf_wide, by = "province")
+
+write_excel_csv(coinf_province_coinf_profile,
+                "arcgis/gis_data/arcgis_province_coinfection_year.csv")
+
+## -------------------------- SUMMARY TABLE --------------------------------- ##
+
+# Create pathogen detected column by concatenating virus_1 through virus_4
+data_coinf_summary <- data_coinf %>%
+  mutate(
+    main_pathogen = virus_1,
+    pathogens_detected = paste(
+      na.omit(c_across(virus_1:virus_4)), 
+      collapse = ", "
+    )
+  ) %>%
+  rowwise() %>%
+  mutate(
+    pathogens_detected = paste(
+      na.omit(c(virus_1, virus_2, virus_3, virus_4)), 
+      collapse = ", "
+    )
+  ) %>%
+  ungroup()
+
+# Select and export the requested columns
+summary_table <- data_coinf_summary %>%
+  select(
+    pub_ID,
+    pub_year,
+    study_type,
+    region,
+    health_status,
+    pig_type,
+    main_pathogen,
+    pathogens_detected,
+    diag_type,
+    sample_size
+  )
+
+# Export to CSV
+write_csv(summary_table, "output/coinfection_summary_table.csv")
+
+# Create table with unique pathogens for each pub_ID
+pathogen_by_pubID <- data_coinf %>%
+  select(pub_ID, virus_1, virus_2, virus_3, virus_4) %>%
+  pivot_longer(cols = virus_1:virus_4, 
+               names_to = "virus_col", 
+               values_to = "pathogen") %>%
+  filter(!is.na(pathogen), pathogen != "") %>%
+  group_by(pub_ID) %>%
+  summarise(
+    detected_pathogens = paste(unique(pathogen), collapse = ", "),
+    .groups = "drop"
+  ) %>%
+  arrange(pub_ID)
+
+# View the table
+print(pathogen_by_pubID)
+
+# Export to CSV
+write_csv(pathogen_by_pubID, "output/coinfection_by_pubID.csv")
+
+local({
+  suppressPackageStartupMessages({
+    library(meta)
+    library(metafor)
+    library(lme4)
+    library(dplyr)
+    library(tidyr)
+    library(ggplot2)
+  })
+  
+  set.seed(20251123)
+  settings.meta(print.subgroup.name = FALSE)
+  
+  root    <- "."
+  in_csv  <- "data/data_surv_single_20260802.csv"
+  out_dir <- "output/reanalysis"
+  dir_data  <- file.path(out_dir, "data")
+  dir_fig   <- "figures/reanalysis"
+  dir_stats <- file.path(out_dir, "statistics")
+  for (d in c(dir_data, dir_fig, dir_stats)) dir.create(d, recursive = TRUE, showWarnings = FALSE)
+  
+  ## Study exclusions per pool (study_ID values). Pending PRV gE verification
+  ## (instruction Section 8): to drop a study, add its study_ID here, e.g.
+  ##   exclude_studies <- list(serological_PRV = c("S123"))
+  ## See data/study_ID_crosswalk.csv for the study_ID <-> pub_ID mapping.
+  exclude_studies <- list(serological_PRV = character(0))
+  
+  ## Thresholds
+  min_n          <- 30     # minimum sample size per dataset
+  min_studies    <- 5      # pooled-analysis eligibility (distinct study_ID)
+  min_studies_bias <- 10   # small-study tests
+  loso_rel_flag  <- 10     # % relative change flag for leave-one-study-out
+  decision_pp    <- 5      # percentage-point threshold for the decision rule
+  
+  wcsv <- function(x, file) write.csv(x, file.path(dir_stats, file), row.names = FALSE, na = "")
+  fmt_p <- function(p) ifelse(is.na(p), NA_character_,
+                              ifelse(p < 0.001, "<0.001", sprintf("%.3f", p)))
+  expit <- function(x) plogis(x)
+  
+  ## ---- 1. Pool construction + reproduction check -------------------------------------
+  raw <- read.csv(in_csv, encoding = "latin1", stringsAsFactors = FALSE)
+  raw$row_id <- seq_len(nrow(raw))            # traceability to the input CSV row
+  
+  dat <- raw %>%
+    filter(study_quality != "Low") %>%
+    mutate(virus = trimws(virus), province = trimws(province))
+  
+  ## Datasets as in the working script: diag_type x virus, IAV additionally by subtype_strain
+  make_name <- function(...) paste(gsub("[^A-Za-z0-9]+", "_", c(...)), collapse = "_")
+  combos <- dat %>% distinct(diag_type, virus)
+  all_dfs <- list()
+  for (i in seq_len(nrow(combos))) {
+    dv <- combos$diag_type[i]; vv <- combos$virus[i]
+    sub <- dat %>% filter(diag_type == dv, virus == vv)
+    if (vv == "IAV") {
+      for (st in na.omit(unique(sub$subtype_strain))) {
+        all_dfs[[make_name(dv, vv, st)]] <- sub %>% filter(subtype_strain == st)
+      }
+    } else {
+      all_dfs[[make_name(dv, vv)]] <- sub
+    }
+  }
+  
+  ## Pooled-analysis filters and eligibility
+  pools <- list()
+  for (nm in names(all_dfs)) {
+    d <- all_dfs[[nm]] %>% filter(sample_size >= min_n, diag_test != "Virus_isolation")
+    if (n_distinct(d$study_ID) < min_studies) next
+    d <- d %>% arrange(sampling_year) %>%
+      mutate(pool = nm,
+             dataset_id = paste0(study_ID, "_r", row_id),
+             label = make.unique(as.character(pub_ID)))
+    pools[[nm]] <- d
+  }
+  
+  ## Optional study exclusions (parameter above)
+  for (nm in names(exclude_studies)) {
+    ex <- exclude_studies[[nm]]
+    if (length(ex) && nm %in% names(pools)) {
+      message("Excluding from ", nm, ": ", paste(ex, collapse = ", "))
+      pools[[nm]] <- pools[[nm]] %>% filter(!study_ID %in% ex)
+    }
+  }
+  
+  ## Current specification (working script, lines ~3363-3377)
+  fit_current <- function(d) {
+    metaprop(event = positive_sample, n = sample_size, studlab = label, data = d,
+             sm = "PLOGIT", method = "Inverse", common = TRUE, random = TRUE,
+             method.tau = "REML", method.random.ci = "HK", prediction = TRUE)
+  }
+  
+  current <- lapply(pools, fit_current)
+  
+  repro <- bind_rows(lapply(names(pools), function(nm) {
+    d <- pools[[nm]]; m <- current[[nm]]
+    data.frame(pool = nm,
+               k_studies = n_distinct(d$study_ID),
+               k_pubID = n_distinct(d$pub_ID),
+               datasets = nrow(d),
+               N = sum(d$sample_size),
+               est = expit(m$TE.random), ci_lb = expit(m$lower.random), ci_ub = expit(m$upper.random),
+               pi_lb = expit(m$lower.predict), pi_ub = expit(m$upper.predict),
+               I2_pct = 100 * m$I2, tau2 = m$tau2)
+  }))
+  
+  expected <- data.frame(
+    pool = c("molecular_PKoV","molecular_PEDV","molecular_PCV2","molecular_PoRV","molecular_PCV3",
+             "molecular_PRRSV","molecular_PDCoV","molecular_HEV","molecular_TGEV",
+             "serological_HEV","serological_IAV_H1N1","serological_PRV"),
+    exp_k = c(5,26,7,11,6,14,11,9,12,9,7,10),
+    exp_datasets = c(25,63,10,49,38,54,33,14,28,40,62,102),
+    exp_N = c(2174,12687,4182,29397,3904,22333,3358,2771,3642,6175,11685,301514),
+    exp_est = c(.720,.451,.395,.306,.220,.210,.084,.071,.032,.73,.20,.25),
+    exp_lb  = c(.619,.378,.146,.223,.154,.153,.050,.041,.018,.63,.15,.21),
+    exp_ub  = c(.802,.526,.713,.403,.303,.282,.137,.120,.055,.82,.26,.30),
+    digits  = c(rep(3, 9), rep(2, 3)))
+  
+  chk <- full_join(expected, repro, by = "pool") %>%
+    mutate(match_k = exp_k == k_studies, match_datasets = exp_datasets == datasets,
+           match_N = exp_N == N,
+           match_est = round(est, digits) == exp_est,
+           match_ci  = round(ci_lb, digits) == exp_lb & round(ci_ub, digits) == exp_ub,
+           all_match = match_k & match_datasets & match_N & match_est & match_ci)
+  wcsv(chk, "00_reproduction_check.csv")
+  print(chk %>% select(pool, k_studies, datasets, N, est, ci_lb, ci_ub, all_match), digits = 4)
+  
+  if (any(is.na(chk$all_match)) || !all(chk$all_match)) {
+    if (length(unlist(exclude_studies)) == 0)
+      stop("Reproduction check FAILED: see statistics/00_reproduction_check.csv. Stopping before A-D.")
+    message("Reproduction check differs, as expected with study exclusions active.")
+  }
+  message("Reproduction check passed: all 12 pools match the Section 3 table.")
+  
+  ## Analysis-ready subsets + crosswalk
+  keep_cols <- c("pool","dataset_id","row_id","study_ID","pub_ID","diag_type","virus","subtype_strain",
+                 "diag_test","diag_test_details","pig_type","province","season","sampling_year",
+                 "positive_sample","sample_size","independent_sample","vaccination","study_quality")
+  for (nm in names(pools)) write.csv(pools[[nm]][, keep_cols], file.path(dir_data, paste0("pool_", nm, ".csv")),
+                                     row.names = FALSE, na = "")
+  crosswalk <- bind_rows(pools) %>%
+    group_by(study_ID, pub_ID) %>%
+    summarise(pools = paste(sort(unique(pool)), collapse = "; "),
+              n_datasets = n(), N = sum(sample_size), .groups = "drop") %>%
+    arrange(study_ID)
+  write.csv(crosswalk, file.path(dir_data, "study_ID_crosswalk.csv"), row.names = FALSE, na = "")
+  
+  ## ---- A. Dependence-aware pooling ---------------------------------------------------
+  fit_3level <- function(d) {
+    es <- escalc(measure = "PLO", xi = positive_sample, ni = sample_size, data = d)
+    ## dfs = "contain": t-test df based on the number of studies (containment), not datasets
+    rma.mv(yi, vi, random = ~ 1 | study_ID/dataset_id, data = es, method = "REML", test = "t", dfs = "contain")
+  }
+  fit_glmm_meta <- function(d) {
+    metaprop(event = positive_sample, n = sample_size, studlab = label, data = d,
+             sm = "PLOGIT", method = "GLMM", common = FALSE, random = TRUE, prediction = TRUE)
+  }
+  fit_glmer_nested <- function(d) {
+    glmer(cbind(positive_sample, sample_size - positive_sample) ~ 1 + (1 | study_ID/dataset_id),
+          data = d, family = binomial,
+          control = glmerControl(optimizer = "bobyqa", optCtrl = list(maxfun = 2e5)))
+  }
+  
+  ml3   <- lapply(pools, fit_3level)
+  glmm  <- lapply(pools, fit_glmm_meta)
+  glmer_n <- lapply(pools, function(d) tryCatch(fit_glmer_nested(d), error = function(e) NULL))
+  
+  resA <- bind_rows(lapply(names(pools), function(nm) {
+    d <- pools[[nm]]; cur <- current[[nm]]; m3 <- ml3[[nm]]; g <- glmm[[nm]]; gn <- glmer_n[[nm]]
+    p3 <- predict(m3)
+    ## multilevel I2 (Cheung 2014 / metafor FAQ): typical within-dataset sampling variance
+    W <- diag(1 / m3$vi); X <- model.matrix(m3)
+    P <- W - W %*% X %*% solve(t(X) %*% W %*% X) %*% t(X) %*% W
+    I2_lvl <- 100 * m3$sigma2 / (sum(m3$sigma2) + (m3$k - m3$p) / sum(diag(P)))
+    if (!is.null(gn)) {
+      b <- fixef(gn)[1]; se <- sqrt(vcov(gn)[1, 1]); vc <- as.data.frame(VarCorr(gn))
+      gn_est <- expit(b); gn_lb <- expit(b - 1.96 * se); gn_ub <- expit(b + 1.96 * se)
+      gn_s2_study <- vc$vcov[vc$grp == "study_ID"]; gn_s2_ds <- vc$vcov[vc$grp == "dataset_id:study_ID"]
+      gn_conv <- is.null(gn@optinfo$conv$lme4$messages)
+    } else { gn_est <- gn_lb <- gn_ub <- gn_s2_study <- gn_s2_ds <- NA; gn_conv <- FALSE }
+    cur_est <- expit(cur$TE.random); ml_est <- expit(p3$pred)
+    data.frame(
+      pool = nm,
+      k_studies = n_distinct(d$study_ID), datasets = nrow(d), N = sum(d$sample_size),
+      ## current model (independent datasets; IV, REML, HK)
+      current_est = cur_est, current_ci_lb = expit(cur$lower.random), current_ci_ub = expit(cur$upper.random),
+      current_pi_lb = expit(cur$lower.predict), current_pi_ub = expit(cur$upper.predict),
+      current_tau2 = cur$tau2, current_I2_pct = 100 * cur$I2,
+      ## three-level model (datasets nested in studies; REML, t-test)
+      ml3_est = ml_est, ml3_ci_lb = expit(p3$ci.lb), ml3_ci_ub = expit(p3$ci.ub),
+      ml3_pi_lb = expit(p3$pi.lb), ml3_pi_ub = expit(p3$pi.ub),
+      ml3_sigma2_between_study = m3$sigma2[1], ml3_sigma2_within_study = m3$sigma2[2],
+      ml3_I2_between_study_pct = I2_lvl[1], ml3_I2_within_study_pct = I2_lvl[2],
+      ml3_test_df = m3$ddf[1],
+      ml3_diff_pp = 100 * (ml_est - cur_est),
+      ml3_abs_diff_pp = 100 * abs(ml_est - cur_est),
+      ## GLMM check 1: metaprop(method = "GLMM"), datasets independent
+      glmm_est = expit(g$TE.random), glmm_ci_lb = expit(g$lower.random), glmm_ci_ub = expit(g$upper.random),
+      glmm_pi_lb = expit(g$lower.predict), glmm_pi_ub = expit(g$upper.predict), glmm_tau2 = g$tau2,
+      glmm_diff_pp = 100 * (expit(g$TE.random) - cur_est),
+      ## GLMM check 2: binomial GLMM with datasets nested in studies (lme4::glmer, Wald CI)
+      glmer_nested_est = gn_est, glmer_nested_ci_lb = gn_lb, glmer_nested_ci_ub = gn_ub,
+      glmer_nested_var_between_study = gn_s2_study, glmer_nested_var_within_study = gn_s2_ds,
+      glmer_nested_converged = gn_conv,
+      glmer_nested_diff_pp = 100 * (gn_est - cur_est))
+  }))
+  wcsv(resA, "A_three_level_vs_current.csv")
+  
+  ## ---- B. Leave-one-STUDY-out --------------------------------------------------------
+  resB <- bind_rows(lapply(names(pools), function(nm) {
+    d <- pools[[nm]]
+    full_cur <- current[[nm]]; full_ml <- predict(ml3[[nm]])
+    ref <- list(current = c(expit(full_cur$TE.random), expit(full_cur$lower.random), expit(full_cur$upper.random)),
+                three_level = c(expit(full_ml$pred), expit(full_ml$ci.lb), expit(full_ml$ci.ub)))
+    bind_rows(lapply(sort(unique(d$study_ID)), function(s) {
+      dd <- d %>% filter(study_ID != s)
+      mc <- fit_current(dd)
+      p3 <- tryCatch(predict(fit_3level(dd)), error = function(e) NULL)
+      out <- data.frame(
+        pool = nm, omitted_study_ID = s,
+        omitted_pub_ID = paste(unique(d$pub_ID[d$study_ID == s]), collapse = "; "),
+        omitted_datasets = sum(d$study_ID == s), omitted_N = sum(d$sample_size[d$study_ID == s]),
+        model = c("current", "three_level"),
+        full_est = c(ref$current[1], ref$three_level[1]),
+        full_ci_lb = c(ref$current[2], ref$three_level[2]),
+        full_ci_ub = c(ref$current[3], ref$three_level[3]),
+        loso_est = c(expit(mc$TE.random), if (is.null(p3)) NA else expit(p3$pred)),
+        loso_ci_lb = c(expit(mc$lower.random), if (is.null(p3)) NA else expit(p3$ci.lb)),
+        loso_ci_ub = c(expit(mc$upper.random), if (is.null(p3)) NA else expit(p3$ci.ub)))
+      out
+    }))
+  })) %>%
+    mutate(rel_change_pct = 100 * (loso_est - full_est) / full_est,
+           abs_change_pp = 100 * (loso_est - full_est),
+           flag_rel_gt10 = abs(rel_change_pct) > loso_rel_flag,
+           flag_outside_full_CI = loso_est < full_ci_lb | loso_est > full_ci_ub,
+           flag_any = flag_rel_gt10 | flag_outside_full_CI)
+  wcsv(resB, "B_leave_one_study_out.csv")
+  
+  resB_summary <- resB %>%
+    group_by(pool, model) %>%
+    summarise(k_studies = n(), full_est = first(full_est),
+              loso_min = min(loso_est, na.rm = TRUE), loso_max = max(loso_est, na.rm = TRUE),
+              max_abs_rel_change_pct = max(abs(rel_change_pct), na.rm = TRUE),
+              n_flag_rel_gt10 = sum(flag_rel_gt10, na.rm = TRUE),
+              n_flag_outside_CI = sum(flag_outside_full_CI, na.rm = TRUE),
+              flagged_studies = paste(omitted_study_ID[flag_any %in% TRUE], collapse = "; "),
+              .groups = "drop")
+  wcsv(resB_summary, "B_leave_one_study_out_summary.csv")
+  
+  ## ---- C. Subgroup re-fit with zero-event strata retained ---------------------------------
+  ## Data rules copied from the working script (pig_type ~l.3936, province ~l.4292,
+  ## season ~l.4680): blank category removed, sample_size >= 30; province also drops
+  ## Virus_isolation. Study counting uses study_ID. The zero-event exclusion is NOT applied.
+  sub_vars <- list(pig_type = FALSE, province = TRUE, season = FALSE)   # TRUE = drop Virus_isolation
+  
+  ## Category-level I2 (%) from the current subgroup specification (IV, REML), used only for variant (ii)
+  cat_I2 <- function(d) {
+    if (nrow(d) < 2) return(NA_real_)
+    m <- tryCatch(metaprop(event = positive_sample, n = sample_size, studlab = pub_ID, data = d,
+                           sm = "PLOGIT", method = "Inverse", method.tau = "REML",
+                           common = FALSE, random = TRUE), error = function(e) NULL)
+    if (is.null(m)) NA_real_ else 100 * m$I2
+  }
+  
+  subgroup_fit <- function(d, var, method) {
+    args <- list(event = d$positive_sample, n = d$sample_size, studlab = d$pub_ID,
+                 subgroup = d[[var]], sm = "PLOGIT", method = method,
+                 common = FALSE, random = TRUE, overall = FALSE)
+    if (method == "Inverse") args$method.tau <- "REML"
+    do.call(metaprop, args)
+  }
+  
+  catC <- list(); qC <- list(); dataC <- list()
+  for (nm in names(all_dfs)) for (var in names(sub_vars)) {
+    d0 <- all_dfs[[nm]] %>%
+      filter(!is.na(.data[[var]]), trimws(.data[[var]]) != "", sample_size >= min_n)
+    if (sub_vars[[var]]) d0 <- d0 %>% filter(diag_test != "Virus_isolation")
+    if (nrow(d0) == 0) next
+    stats <- d0 %>% group_by(category = .data[[var]]) %>%
+      summarise(k_studies = n_distinct(study_ID), datasets = n(), N = sum(sample_size),
+                events = sum(positive_sample), .groups = "drop")
+    stats$I2_IV_pct <- sapply(stats$category, function(cg)
+      if (stats$k_studies[stats$category == cg] >= 3) cat_I2(d0[d0[[var]] == cg, ]) else NA_real_)
+    stats <- stats %>% mutate(
+      elig_i  = k_studies >= 3,
+      req_ii  = ifelse(!is.na(I2_IV_pct) & I2_IV_pct >= 50, 5, 3),
+      elig_ii = k_studies >= req_ii)
+  
+    for (vnt in c("i_ge3_studies", "ii_ge5_if_I2ge50")) {
+      el <- if (vnt == "i_ge3_studies") stats$elig_i else stats$elig_ii
+      cats <- stats$category[el]
+      base <- stats %>% mutate(dataset = nm, subgroup_variable = var, variant = vnt,
+                               required_studies = if (vnt == "i_ge3_studies") 3 else req_ii,
+                               eligible = el)
+      if (length(cats) < 2) {
+        catC[[length(catC) + 1]] <- base %>% mutate(analysed = FALSE,
+          note = "Fewer than 2 eligible categories; no subgroup analysis")
+        next
+      }
+      d <- d0 %>% filter(.data[[var]] %in% cats)
+      dataC[[paste(nm, var, vnt, sep = "__")]] <- d %>% mutate(dataset = nm, subgroup_variable = var, variant = vnt)
+      for (method in c("GLMM", "Inverse")) {
+        m <- tryCatch(subgroup_fit(d, var, method), error = function(e) { message(nm, " ", var, " ", method, ": ", e$message); NULL })
+        if (is.null(m)) next
+        lv <- m$subgroup.levels
+        est <- data.frame(category = lv, est = expit(m$TE.random.w), ci_lb = expit(m$lower.random.w),
+                          ci_ub = expit(m$upper.random.w), I2_fit_pct = 100 * m$I2.w, tau2_fit = m$tau2.w)
+        names(est)[-1] <- paste0(tolower(substr(method, 1, 4)), "_", names(est)[-1])
+        if (method == "GLMM") base <- left_join(base, est, by = "category") else base <- left_join(base, est, by = "category")
+        qC[[length(qC) + 1]] <- data.frame(dataset = nm, subgroup_variable = var, variant = vnt,
+          method = ifelse(method == "GLMM", "GLMM", "IV_REML (current spec, zero-events retained)"),
+          n_categories = length(cats), categories = paste(lv, collapse = "; "),
+          k_studies_total = n_distinct(d$study_ID), datasets_total = nrow(d),
+          Q_between = m$Q.b.random, df = m$df.Q.b, p_value = m$pval.Q.b.random,
+          p_fmt = fmt_p(m$pval.Q.b.random),
+          zero_event_categories = paste(stats$category[el & stats$events == 0], collapse = "; "))
+      }
+      catC[[length(catC) + 1]] <- base %>% mutate(analysed = TRUE, note = "")
+    }
+  }
+  resC_cat <- bind_rows(catC) %>%
+    select(dataset, subgroup_variable, variant, category, k_studies, datasets, N, events,
+           I2_IV_pct, required_studies, eligible, analysed,
+           starts_with("glmm_"), starts_with("inve_"), note) %>%
+    rename_with(~ sub("^inve_", "iv_", .x)) %>%
+    arrange(subgroup_variable, dataset, variant, category)
+  resC_q <- bind_rows(qC) %>% arrange(subgroup_variable, dataset, variant, method)
+  wcsv(resC_cat, "C_subgroup_categories.csv")
+  wcsv(resC_q, "C_subgroup_Q_between.csv")
+  for (k in names(dataC)) write.csv(dataC[[k]][, intersect(c("dataset","subgroup_variable","variant", keep_cols[-1]), names(dataC[[k]]))],
+                                    file.path(dir_data, paste0("subgroup_", k, ".csv")), row.names = FALSE, na = "")
+  
+  ## ---- D. Small-study tests on study-level units ------------------------------------------
+  resD <- list(); tfD <- list()
+  for (nm in names(pools)) {
+    agg <- pools[[nm]] %>% group_by(study_ID) %>%
+      summarise(pub_ID = paste(unique(pub_ID), collapse = "; "),
+                positive_sample = sum(positive_sample), sample_size = sum(sample_size),
+                datasets = n(), .groups = "drop")
+    write.csv(agg, file.path(dir_data, paste0("study_level_", nm, ".csv")), row.names = FALSE, na = "")
+    m <- metaprop(event = positive_sample, n = sample_size, studlab = pub_ID, data = agg,
+                  sm = "PLOGIT", method = "Inverse", common = FALSE, random = TRUE,
+                  method.tau = "REML", method.random.ci = "HK", prediction = TRUE)
+    k <- nrow(agg)
+    if (k >= min_studies_bias) {
+      eg <- metabias(m, method.bias = "Egger", k.min = min_studies_bias)
+      bg <- metabias(m, method.bias = "Begg",  k.min = min_studies_bias)
+      resD[[nm]] <- data.frame(pool = nm, k_studies = k, tested = "yes",
+        egger_stat = unname(eg$statistic), egger_df = unname(eg$df), egger_p = eg$p.value, egger_p_fmt = fmt_p(eg$p.value),
+        egger_asymmetry_p_lt_0.10 = eg$p.value < 0.10,
+        begg_stat = unname(bg$statistic), begg_p = bg$p.value, begg_p_fmt = fmt_p(bg$p.value),
+        begg_asymmetry_p_lt_0.10 = bg$p.value < 0.10,
+        note = "Study-level aggregate (sum positives / sum sample_size per study_ID); IV, REML, HK")
+    } else {
+      resD[[nm]] <- data.frame(pool = nm, k_studies = k, tested = "no",
+        egger_stat = NA, egger_df = NA, egger_p = NA, egger_p_fmt = "not tested (k<10)",
+        egger_asymmetry_p_lt_0.10 = NA, begg_stat = NA, begg_p = NA, begg_p_fmt = "not tested (k<10)",
+        begg_asymmetry_p_lt_0.10 = NA, note = "not tested (k<10)")
+    }
+    tf <- trimfill(m)
+    tfD[[nm]] <- data.frame(pool = nm, k_studies = k,
+      study_level_est = expit(m$TE.random), study_level_ci_lb = expit(m$lower.random), study_level_ci_ub = expit(m$upper.random),
+      trimfill_k0_imputed = tf$k0, trimfill_side = if (!is.null(tf$left)) ifelse(tf$left, "left", "right") else NA,
+      trimfill_est = expit(tf$TE.random), trimfill_ci_lb = expit(tf$lower.random), trimfill_ci_ub = expit(tf$upper.random),
+      trimfill_diff_pp = 100 * (expit(tf$TE.random) - expit(m$TE.random)),
+      label = "Hypothetical sensitivity estimate (trim-and-fill, applied unconditionally to all pools)")
+  }
+  resD <- bind_rows(resD); tfD <- bind_rows(tfD)
+  wcsv(resD, "D_small_study_tests_study_level.csv")
+  wcsv(tfD, "D_trimfill_study_level_hypothetical.csv")
+  
+  ## ---- E. Decision rule (pre-specified; reported only) ------------------------------------
+  loso_flags <- resB_summary %>% filter(model == "three_level") %>% select(pool, flagged_studies)
+  resE <- resA %>%
+    select(pool, k_studies, datasets, N, current_est, current_ci_lb, current_ci_ub,
+           ml3_est, ml3_ci_lb, ml3_ci_ub, ml3_diff_pp, ml3_abs_diff_pp) %>%
+    left_join(loso_flags, by = "pool") %>%
+    mutate(ml3_within_current_CI = ml3_est >= current_ci_lb & ml3_est <= current_ci_ub,
+           exceeds_5pp = ml3_abs_diff_pp > decision_pp,
+           decision = ifelse(exceeds_5pp, "FLAG to authors (>5 pp)",
+                             "Current estimate stays primary; three-level = supplementary sensitivity"))
+  wcsv(resE, "E_decision_rule.csv")
+  
+  ## ---- F. Figures --------------------------------------------------------------------------
+  pool_lab <- function(x) {
+    x <- sub("^molecular_", "Mol ", x); x <- sub("^serological_", "Sero ", x)
+    x <- sub("IAV_H1N1", "IAV H1N1", x); sub("Sero PRV", "Sero PRV (gE)", x)
+  }
+  save_fig <- function(p, name, w, h) {
+    for (ext in c("jpg", "tiff", "pdf")) {
+      f <- file.path(dir_fig, paste0(name, ".", ext))
+      if (ext == "tiff") ggsave(f, p, width = w, height = h, dpi = 300, compression = "lzw")
+      else ggsave(f, p, width = w, height = h, dpi = 300)
+    }
+  }
+  theme_set(theme_bw(base_size = 9))
+  
+  ordr <- resA %>% arrange(current_est) %>% pull(pool)
+  figA <- bind_rows(
+    resA %>% transmute(pool, model = "Current (IV, independent datasets)", est = current_est, lb = current_ci_lb, ub = current_ci_ub),
+    resA %>% transmute(pool, model = "Three-level (datasets in studies)", est = ml3_est, lb = ml3_ci_lb, ub = ml3_ci_ub),
+    resA %>% transmute(pool, model = "GLMM (metaprop)", est = glmm_est, lb = glmm_ci_lb, ub = glmm_ci_ub),
+    resA %>% transmute(pool, model = "GLMM nested (glmer)", est = glmer_nested_est, lb = glmer_nested_ci_lb, ub = glmer_nested_ci_ub)) %>%
+    mutate(pool = factor(pool, levels = ordr, labels = pool_lab(ordr)),
+           model = factor(model, levels = c("Current (IV, independent datasets)", "Three-level (datasets in studies)",
+                                            "GLMM (metaprop)", "GLMM nested (glmer)")))
+  pA <- ggplot(figA, aes(x = est, y = pool, colour = model, shape = model)) +
+    geom_pointrange(aes(xmin = lb, xmax = ub), position = position_dodge(width = 0.7), size = 0.25) +
+    scale_colour_manual(values = c("#1b1b1b", "#0072B2", "#E69F00", "#CC79A7")) +
+    scale_x_continuous(limits = c(0, 1), breaks = seq(0, 1, 0.2)) +
+    labs(x = "Pooled prevalence (95% CI)", y = NULL, colour = NULL, shape = NULL) +
+    theme(legend.position = "bottom", legend.text = element_text(size = 8)) +
+    guides(colour = guide_legend(nrow = 2))
+  save_fig(pA, "Fig_A_pooled_estimates_by_model", 6.5, 6)
+  
+  figB <- resB %>% mutate(pool = factor(pool, levels = rev(ordr), labels = pool_lab(rev(ordr))),
+                          model = recode(model, current = "Current", three_level = "Three-level"))
+  refB <- figB %>% distinct(pool, model, full_est, full_ci_lb, full_ci_ub)
+  pB <- ggplot(figB, aes(x = model, y = loso_est)) +
+    geom_errorbar(data = refB, aes(x = model, ymin = full_ci_lb, ymax = full_ci_ub), inherit.aes = FALSE,
+                  width = 0.5, colour = "grey55") +
+    geom_point(data = refB, aes(x = model, y = full_est), inherit.aes = FALSE, shape = 4, size = 2) +
+    geom_jitter(aes(colour = flag_any), width = 0.12, height = 0, size = 1.1) +
+    scale_colour_manual(values = c(`FALSE` = "#0072B2", `TRUE` = "#D55E00"),
+                        labels = c("Not flagged", "Flagged (>10% change or outside full 95% CI)")) +
+    facet_wrap(~ pool, scales = "free_y", ncol = 4) +
+    labs(x = NULL, y = "Pooled estimate after omitting one study", colour = NULL,
+         caption = "Cross = full-data estimate; grey bar = full-data 95% CI") +
+    theme(legend.position = "bottom")
+  save_fig(pB, "Fig_B_leave_one_study_out", 7.5, 7)
+  
+  figC <- resC_cat %>% filter(analysed, eligible, !is.na(glmm_est)) %>%
+    mutate(panel = paste0(pool_lab(dataset), " | ", subgroup_variable))
+  if (nrow(figC)) {
+    pC <- ggplot(figC, aes(x = glmm_est, y = category, colour = variant)) +
+      geom_pointrange(aes(xmin = glmm_ci_lb, xmax = glmm_ci_ub), position = position_dodge(width = 0.6), size = 0.2) +
+      facet_wrap(~ panel, scales = "free_y", ncol = 3) +
+      scale_colour_manual(values = c(i_ge3_studies = "#0072B2", ii_ge5_if_I2ge50 = "#D55E00"),
+                          labels = c("(i) >=3 studies", "(ii) >=5 studies if I2 >= 50%")) +
+      scale_x_continuous(limits = c(0, 1), breaks = seq(0, 1, 0.25)) +
+      labs(x = "GLMM pooled prevalence (95% CI)", y = NULL, colour = "Eligibility") +
+      theme(legend.position = "bottom")
+    save_fig(pC, "Fig_C_subgroup_GLMM", 7.5, max(4, 1.1 * ceiling(n_distinct(figC$panel) / 3) + 1.5))
+  }
+  
+  ## ---- sessionInfo -----------------------------------------------------------------------------
+  writeLines(c(paste("Run:", format(Sys.time(), "%Y-%m-%d %H:%M:%S %Z")),
+               paste("Input:", in_csv), paste("Seed: 20251123"),
+               paste("Study exclusions:", ifelse(length(unlist(exclude_studies)), paste(unlist(exclude_studies), collapse = ", "), "none")),
+               "", capture.output(sessionInfo())),
+             file.path(dir_stats, "sessionInfo.txt"))
+  message("Done. Outputs in ", out_dir)
+  
+})
+
+local({
+  suppressPackageStartupMessages({ library(dplyr); library(ragg) })
+  
+  root  <- "output/reanalysis"
+  stats <- file.path(root, "statistics"); figs <- "figures"
+  
+  A <- read.csv(file.path(stats, "A_three_level_vs_current.csv"))
+  D <- read.csv(file.path(stats, "D_small_study_tests_study_level.csv"))
+  
+  groups <- list("Enteric viruses" = c("PEDV", "PDCoV", "TGEV", "PoRV", "PKoV"),
+                 "Circoviruses"    = c("PCV2", "PCV3"),
+                 "Other viruses"   = c("PRRSV", "HEV"))
+  
+  df <- A %>% filter(grepl("^molecular_", pool)) %>%
+    left_join(D %>% select(pool, begg_p, egger_p), by = "pool") %>%
+    mutate(Virus = sub("^molecular_", "", pool))
+  stopifnot(setequal(df$Virus, unlist(groups)))
+  
+  fmt_b <- function(x) ifelse(x < 0.005, "<0.01", sprintf("%.2f", x))       # interval bounds
+  p_lab <- function(p) ifelse(is.na(p), "n.t.", ifelse(p < 0.001, "<0.001", sprintf("%.3f", p)))
+  
+  W <- 7.087; H <- 4.5                      # 180 mm wide
+  blue <- "#0072B2"
+  
+  create_plot <- function() {
+    par(mar = c(0, 0, 0, 0), ps = 8, cex = 1, family = "sans", lend = 1)
+    plot.new(); plot.window(xlim = c(0, W), ylim = c(0, H), xaxs = "i", yaxs = "i")
+  
+    ## column positions (inches)
+    x_virus <- 0.06; x_stud <- 0.80; x_ds <- 1.30; x_n <- 2.05          # Samples right-aligned
+    f0 <- 2.22; f1 <- 3.40                                             # forest panel maps 0..1
+    x_ci <- 3.98; x_pi <- 4.82; x_s2b <- 5.38; x_s2w <- 5.84; x_begg <- 6.30; x_egg <- 6.78
+    fx <- function(p) f0 + p * (f1 - f0)
+  
+    ## title and headers
+    text(x_virus, H - 0.14, "Molecular endpoints (prevalence)", adj = 0, font = 2)
+    yh <- H - 0.48
+    text(x_virus, yh, "Virus", adj = c(0, 0.5), font = 2)
+    text(x_stud, yh, "Studies", font = 2)
+    text(x_ds, yh, "Datasets", font = 2)
+    text(x_n, yh, "Samples", adj = c(1, 0.5), font = 2)
+    text(x_ci, yh, "Pooled prevalence\n[95% CI]", font = 2)
+    text(x_pi, yh, "95% PI", font = 2)
+    text(x_s2b, yh, "\u03c3\u00b2\nstudy", font = 2)       # plain text: plotmath subscripts would fall below 8 pt
+    text(x_s2w, yh, "\u03c3\u00b2\ndataset", font = 2)
+    text(x_begg, yh, "Begg's\np", font = 2)
+    text(x_egg, yh, "Egger's\np", font = 2)
+    y_rule <- H - 0.72
+    segments(0.04, y_rule, W - 0.04, y_rule, lwd = 0.8)
+  
+    ## rows
+    rh <- 0.25; y <- y_rule - 0.17; shade <- FALSE
+    for (g in names(groups)) {
+      text(x_virus, y, g, adj = c(0, 0.5), font = 4)
+      y <- y - rh
+      for (v in groups[[g]]) {
+        r <- df[df$Virus == v, ]
+        if (shade) rect(0.04, y - rh / 2, W - 0.04, y + rh / 2, col = "grey93", border = NA)
+        shade <- !shade
+        text(x_virus + 0.12, y, v, adj = c(0, 0.5))
+        text(x_stud, y, r$k_studies); text(x_ds, y, r$datasets)
+        text(x_n, y, format(r$N, big.mark = ","), adj = c(1, 0.5))
+        segments(fx(r$ml3_ci_lb), y, fx(r$ml3_ci_ub), y, col = blue, lwd = 1.2)
+        segments(fx(c(r$ml3_ci_lb, r$ml3_ci_ub)), y - 0.035, fx(c(r$ml3_ci_lb, r$ml3_ci_ub)), y + 0.035, col = blue, lwd = 1.2)
+        points(fx(r$ml3_est), y, pch = 15, col = blue, cex = 1.1)
+        text(x_ci, y, sprintf("%.3f [%s, %s]", r$ml3_est, fmt_b(r$ml3_ci_lb), fmt_b(r$ml3_ci_ub)))
+        text(x_pi, y, sprintf("[%s, %s]", fmt_b(r$ml3_pi_lb), fmt_b(r$ml3_pi_ub)))
+        text(x_s2b, y, sprintf("%.2f", r$ml3_sigma2_between_study))
+        text(x_s2w, y, sprintf("%.2f", r$ml3_sigma2_within_study))
+        text(x_begg, y, p_lab(r$begg_p)); text(x_egg, y, p_lab(r$egger_p))
+        y <- y - rh
+      }
+    }
+    y_last <- y + rh / 2
+    segments(0.04, y_last, W - 0.04, y_last, lwd = 0.8)
+  
+    ## x-axis
+    ya <- y_last - 0.12
+    ticks <- seq(0, 1, 0.25)
+    segments(fx(0), ya, fx(1), ya, lwd = 0.8)
+    segments(fx(ticks), ya, fx(ticks), ya - 0.05, lwd = 0.8)
+    text(fx(ticks), ya - 0.15, c("0", "0.25", "0.50", "0.75", "1"))
+    text(fx(0.5), ya - 0.36, "Pooled prevalence")
+  }
+  
+  base <- file.path(figs, "Figure_10_pooled_prev")
+  agg_tiff(paste0(base, ".tiff"), width = W, height = H, units = "in", res = 300, compression = "lzw", background = "white"); create_plot(); invisible(dev.off())
+  agg_jpeg(paste0(base, ".jpg"),  width = W, height = H, units = "in", res = 300, quality = 95, background = "white"); create_plot(); invisible(dev.off())
+  cairo_pdf(paste0(base, ".pdf"), width = W, height = H, pointsize = 8, bg = "white"); create_plot(); invisible(dev.off())
+  
+  ## Caption draft (for the manuscript)
+  hev_s2w <- df$ml3_sigma2_within_study[df$Virus == "HEV"]
+  writeLines(c(
+    "Figure 10. Pooled prevalence of molecular endpoints for viruses with at least five independent studies.",
+    paste0("Estimates come from a three-level random-effects model on the logit scale (datasets nested within studies; REML), ",
+           "back-transformed to proportions. 95% confidence intervals (CI) and 95% prediction intervals (PI) use a t-distribution ",
+           "with degrees of freedom based on the number of studies. Studies = independent reports (study_ID); Datasets = ",
+           "extracted strata; Samples = total specimens tested. sigma^2 study and sigma^2 dataset are the between-study and ",
+           "within-study (between-dataset) variance components on the logit scale. For HEV the between-dataset variance was estimated ",
+           sprintf("at zero (%.1e), so all residual heterogeneity is attributed to differences between studies. ", hev_s2w),
+           "Begg's and Egger's tests were run on one aggregated estimate per study and only for pools with at least 10 studies ",
+           "(n.t. = not tested, k < 10). Viruses are grouped by type, not ranked by estimate.")),
+    file.path(figs, "Figure_10_caption_draft.txt"))
+  message("Figure 10 (three-level) written to ", figs)
+  
+})
+
+local({
+  suppressPackageStartupMessages({
+    library(metafor); library(meta); library(dplyr); library(tidyr); library(stringr)
+  })
+  set.seed(20251123)
+  
+  root     <- "."
+  out_dir  <- "output/reanalysis"
+  dir_data <- file.path(out_dir, "data"); dir_stats <- file.path(out_dir, "statistics")
+  wcsv  <- function(x, f) write.csv(x, file.path(dir_stats, f), row.names = FALSE, na = "")
+  rcsv  <- function(f) read.csv(file.path(dir_stats, f), stringsAsFactors = FALSE)
+  expit <- plogis
+  
+  ## Formatting for supplementary tables: p as "<0.001"; proportions 3 dp; never "0.000"
+  fp  <- function(p) ifelse(is.na(p), NA_character_, ifelse(p < 0.001, "<0.001", sprintf("%.3f", p)))
+  f3  <- function(x) ifelse(is.na(x), NA_character_, ifelse(x < 0.0005, "<0.001", sprintf("%.3f", x)))
+  fci <- function(lb, ub) ifelse(is.na(lb), NA_character_, paste0("[", f3(lb), ", ", f3(ub), "]"))
+  
+  pool_order <- c("molecular_PEDV","molecular_PDCoV","molecular_TGEV","molecular_PoRV","molecular_PKoV",
+                  "molecular_PCV2","molecular_PCV3","molecular_PRRSV","molecular_HEV",
+                  "serological_HEV","serological_IAV_H1N1","serological_PRV")
+  
+  fit_3level <- function(d, mods = NULL) {
+    es <- escalc(measure = "PLO", xi = positive_sample, ni = sample_size, data = d)
+    if (is.null(mods))
+      rma.mv(yi, vi, random = ~ 1 | study_ID/dataset_id, data = es, method = "REML", test = "t", dfs = "contain")
+    else
+      rma.mv(yi, vi, mods = mods, random = ~ 1 | study_ID/dataset_id, data = es, method = "REML", test = "t", dfs = "contain")
+  }
+  summ3 <- function(m) {
+    p <- predict(m)
+    data.frame(est = expit(p$pred), ci_lb = expit(p$ci.lb), ci_ub = expit(p$ci.ub),
+               pi_lb = expit(p$pi.lb), pi_ub = expit(p$pi.ub),
+               sigma2_study = m$sigma2[1], sigma2_dataset = m$sigma2[2], df = m$ddf[1])
+  }
+  ## multilevel I2 (%) by level
+  I2_levels <- function(m) {
+    W <- diag(1 / m$vi); X <- model.matrix(m)
+    P <- W - W %*% X %*% solve(t(X) %*% W %*% X) %*% t(X) %*% W
+    100 * m$sigma2 / (sum(m$sigma2) + (m$k - m$p) / sum(diag(P)))
+  }
+  
+  pools <- setNames(lapply(pool_order, function(nm)
+    read.csv(file.path(dir_data, paste0("pool_", nm, ".csv")), stringsAsFactors = FALSE)), pool_order)
+  
+  ## ---- Checkpoint 1 ----------------------------------------------------------------------
+  repro <- rcsv("00_reproduction_check.csv")
+  chk_pools <- bind_rows(lapply(pool_order, function(nm) {
+    d <- pools[[nm]]; e <- repro[repro$pool == nm, ]
+    data.frame(pool = nm, k = n_distinct(d$study_ID), datasets = nrow(d), N = sum(d$sample_size),
+               match = n_distinct(d$study_ID) == e$exp_k & nrow(d) == e$exp_datasets & sum(d$sample_size) == e$exp_N)
+  }))
+  
+  coinf <- read.csv("data/data_coinfection.csv", stringsAsFactors = FALSE) %>%
+    filter(!study_ID %in% c("S005", "S013", "S021", "S051", "S089", "S284", "S301")) %>%
+    mutate(across(where(is.character), ~ enc2utf8(.))) %>% filter(province != "Multiple") %>%
+    mutate(across(virus_1:virus_4, ~ str_squish(.) %>% na_if(""))) %>%
+    mutate(across(virus_1:virus_4, ~ case_when(. %in% c("TTSuV1","TTSuV2") ~ "TTSuV",
+                                               . %in% c("PPV2","PPV6","PPV7") ~ "PPV", TRUE ~ .))) %>%
+    rowwise() %>% mutate(n_v = length(unique(na.omit(c_across(virus_1:virus_4))))) %>% ungroup() %>%
+    filter(n_v > 0)
+  chk_codet <- data.frame(records = nrow(coinf), studies = n_distinct(coinf$study_ID),
+                          dual = sum(coinf$n_v == 2), triple = sum(coinf$n_v == 3), quadruple = sum(coinf$n_v == 4))
+  checkpoint <- bind_rows(
+    chk_pools %>% transmute(item = paste("pool", pool), observed = paste0(k, " studies / ", datasets, " datasets / N ", N),
+                            expected = "Part 1 Section 3 table", match),
+    data.frame(item = "co-detection records (dual/triple/quadruple)",
+               observed = with(chk_codet, paste0(records, " (", dual, "/", triple, "/", quadruple, ")")),
+               expected = "151 (126/21/4)", match = with(chk_codet, records == 151 & dual == 126 & triple == 21 & quadruple == 4)),
+    data.frame(item = "co-detection studies (study_ID)", observed = as.character(chk_codet$studies),
+               expected = "36", match = chk_codet$studies == 36))
+  wcsv(checkpoint, "G_checkpoint_part2.csv")
+  print(checkpoint)
+  if (!all(checkpoint$match)) stop("Checkpoint failed: see statistics/G_checkpoint_part2.csv")
+  
+  ## ---- E. Quality-stratified (three-level) ---------------------------------------------------
+  fit_prev_iv <- function(d) metaprop(event = positive_sample, n = sample_size, studlab = pub_ID, data = d,
+                                      sm = "PLOGIT", method = "Inverse", common = FALSE, random = TRUE,
+                                      method.tau = "REML", method.random.ci = "HK")
+  resE <- bind_rows(lapply(pool_order, function(nm) {
+    da <- pools[[nm]]; db <- da %>% filter(study_quality == "High")
+    sa <- summ3(fit_3level(da))
+    kb <- n_distinct(db$study_ID)
+    sb <- if (kb >= 5) summ3(fit_3level(db)) else NULL
+    pa <- fit_prev_iv(da); pb <- if (kb >= 5) fit_prev_iv(db) else NULL
+    data.frame(
+      pool = nm,
+      all_k_studies = n_distinct(da$study_ID), all_datasets = nrow(da), all_N = sum(da$sample_size),
+      all_est = sa$est, all_ci_lb = sa$ci_lb, all_ci_ub = sa$ci_ub, all_pi_lb = sa$pi_lb, all_pi_ub = sa$pi_ub,
+      high_k_studies = kb, high_datasets = nrow(db), high_N = sum(db$sample_size),
+      high_est = if (is.null(sb)) NA else sb$est, high_ci_lb = if (is.null(sb)) NA else sb$ci_lb,
+      high_ci_ub = if (is.null(sb)) NA else sb$ci_ub, high_pi_lb = if (is.null(sb)) NA else sb$pi_lb,
+      high_pi_ub = if (is.null(sb)) NA else sb$pi_ub,
+      diff_pp = if (is.null(sb)) NA else 100 * (sb$est - sa$est),
+      status = if (kb < 5) "not estimable (k<5)" else if (kb == n_distinct(da$study_ID)) "identical (all studies high quality)" else "estimated",
+      prev_IV_all_est = expit(pa$TE.random), prev_IV_high_est = if (is.null(pb)) NA else expit(pb$TE.random))
+  }))
+  wcsv(resE, "E_quality_stratified_three_level.csv")
+  
+  ## ---- F. Three-level subgroup models -----------------------------------------------------------
+  cq <- rcsv("C_subgroup_Q_between.csv") %>% filter(variant == "i_ge3_studies")
+  analyses <- cq %>% distinct(dataset, subgroup_variable)
+  f_cat <- list(); f_omni <- list()
+  for (i in seq_len(nrow(analyses))) {
+    ds <- analyses$dataset[i]; var <- analyses$subgroup_variable[i]
+    fl <- file.path(dir_data, paste0("subgroup_", ds, "__", var, "__i_ge3_studies.csv"))
+    d <- read.csv(fl, stringsAsFactors = FALSE)
+    cats <- strsplit(cq$categories[cq$dataset == ds & cq$subgroup_variable == var][1], "; ")[[1]]
+    d <- d %>% filter(.data[[var]] %in% cats) %>%
+      mutate(category = factor(.data[[var]], levels = cats),
+             dataset_id = paste0(study_ID, "_r", row_id))            # same id rule as the Part 1 pools
+    m1 <- fit_3level(d, mods = ~ factor(category))
+    m0 <- fit_3level(d, mods = ~ 0 + factor(category))
+    multi <- d %>% group_by(study_ID) %>% summarise(n_cat = n_distinct(category), .groups = "drop")
+    f_omni[[i]] <- data.frame(dataset = ds, subgroup_variable = var, n_categories = length(cats),
+      categories = paste(cats, collapse = "; "), k_studies = n_distinct(d$study_ID), datasets = nrow(d),
+      N = sum(d$sample_size), studies_in_more_than_one_category = sum(multi$n_cat > 1),
+      F_value = m1$QM, df1 = m1$QMdf[1], df2 = m1$QMdf[2], p_value = m1$QMp, p_fmt = fp(m1$QMp),
+      sigma2_study = m1$sigma2[1], sigma2_dataset = m1$sigma2[2])
+    cs <- d %>% group_by(category) %>% summarise(k_studies = n_distinct(study_ID), datasets = n(),
+                                                 N = sum(sample_size), events = sum(positive_sample), .groups = "drop")
+    f_cat[[i]] <- cs %>% mutate(dataset = ds, subgroup_variable = var,
+      est = expit(coef(m0)), ci_lb = expit(m0$ci.lb), ci_ub = expit(m0$ci.ub), .before = 1) %>%
+      mutate(category = as.character(category))
+  }
+  resF_omni <- bind_rows(f_omni)
+  resF_cat  <- bind_rows(f_cat) %>% select(dataset, subgroup_variable, category, k_studies, datasets, N, events, est, ci_lb, ci_ub)
+  
+  ## comparison with previous IV and GLMM Q-tests (variant i)
+  prevQ <- cq %>% mutate(m = ifelse(method == "GLMM", "GLMM", "IV")) %>%
+    select(dataset, subgroup_variable, m, Q_between, df, p_value) %>%
+    pivot_wider(names_from = m, values_from = c(Q_between, df, p_value))
+  resF_omni <- resF_omni %>% left_join(prevQ, by = c("dataset", "subgroup_variable")) %>%
+    mutate(sig_three_level = p_value < 0.05, sig_IV = p_value_IV < 0.05, sig_GLMM = p_value_GLMM < 0.05,
+           conclusion_change_vs_IV = sig_three_level != sig_IV)
+  wcsv(resF_cat, "F_subgroup_three_level.csv")
+  wcsv(resF_omni, "F_subgroup_three_level_omnibus.csv")
+  
+  ## ---- Supplementary tables ----------------------------------------------------------------------
+  A  <- rcsv("A_three_level_vs_current.csv")
+  D  <- rcsv("D_small_study_tests_study_level.csv")
+  TF <- rcsv("D_trimfill_study_level_hypothetical.csv")
+  ord <- function(x) x[match(pool_order, x$pool), ]
+  
+  T5 <- bind_rows(lapply(pool_order, function(nm) {
+    m <- fit_3level(pools[[nm]]); s <- summ3(m); I2 <- I2_levels(m)
+    data.frame(pool = nm, k_studies = n_distinct(pools[[nm]]$study_ID), datasets = nrow(pools[[nm]]),
+               N = sum(pools[[nm]]$sample_size), estimate = f3(s$est), CI_95 = fci(s$ci_lb, s$ci_ub),
+               PI_95 = fci(s$pi_lb, s$pi_ub), sigma2_study = sprintf("%.3f", s$sigma2_study),
+               sigma2_dataset = ifelse(s$sigma2_dataset < 0.0005, "<0.001", sprintf("%.3f", s$sigma2_dataset)),
+               I2_study_pct = sprintf("%.1f", I2[1]), I2_dataset_pct = sprintf("%.1f", I2[2]),
+               I2_total_pct = sprintf("%.1f", sum(I2)), df = s$df)
+  }))
+  ## consistency with Part 1 table A
+  stopifnot(all(abs(as.numeric(T5$estimate) - ord(A)$ml3_est) < 0.0005))
+  wcsv(T5, "T_S5_meta_three_level.csv")
+  
+  T6 <- ord(D) %>% left_join(TF, by = c("pool", "k_studies")) %>%
+    transmute(pool, k_studies,
+              egger_p = ifelse(tested == "yes", fp(egger_p), "not tested (k<10)"),
+              begg_p  = ifelse(tested == "yes", fp(begg_p),  "not tested (k<10)"),
+              study_level_estimate = f3(study_level_est), study_level_CI_95 = fci(study_level_ci_lb, study_level_ci_ub),
+              trimfill_hypothetical_estimate = f3(trimfill_est), trimfill_hypothetical_CI_95 = fci(trimfill_ci_lb, trimfill_ci_ub),
+              trimfill_imputed_studies = trimfill_k0_imputed, trimfill_side,
+              note = "Trim-and-fill = hypothetical sensitivity estimate (study-level IV model), not a corrected prevalence")
+  wcsv(T6, "T_S6_small_study_trimfill.csv")
+  
+  T10 <- resF_omni %>% transmute(dataset, subgroup_variable, categories, k_studies, datasets,
+    studies_in_more_than_one_category,
+    three_level_F = sprintf("%.2f", F_value), three_level_df = paste0(df1, ", ", df2), three_level_p = fp(p_value),
+    previous_IV_Q = sprintf("%.2f", Q_between_IV), previous_IV_df = df_IV, previous_IV_p = fp(p_value_IV),
+    GLMM_Q = sprintf("%.2f", Q_between_GLMM), GLMM_df = df_GLMM, GLMM_p = fp(p_value_GLMM))
+  wcsv(T10, "T_S10_subgroups.csv")
+  
+  T12 <- ord(A) %>% transmute(pool, k_studies, datasets, N,
+    three_level = f3(ml3_est), three_level_CI_95 = fci(ml3_ci_lb, ml3_ci_ub),
+    nested_GLMM = f3(glmer_nested_est), nested_GLMM_CI_95 = fci(glmer_nested_ci_lb, glmer_nested_ci_ub),
+    nested_GLMM_diff_pp = sprintf("%.1f", 100 * (glmer_nested_est - ml3_est)),
+    previous_IV = f3(current_est), previous_IV_CI_95 = fci(current_ci_lb, current_ci_ub),
+    previous_IV_diff_pp = sprintf("%.1f", 100 * (current_est - ml3_est)),
+    independent_GLMM = f3(glmm_est), independent_GLMM_CI_95 = fci(glmm_ci_lb, glmm_ci_ub),
+    independent_GLMM_diff_pp = sprintf("%.1f", 100 * (glmm_est - ml3_est)),
+    nested_GLMM_note = ifelse(glmer_nested_converged, "", "singular fit (dataset variance ~0)"))
+  wcsv(T12, "T_S12_model_comparison.csv")
+  
+  ## ---- sessionInfo (append) ----------------------------------------------------------------------
+  cat(c("", "==== Part 2 statistics: reanalysis_reviewer3_part2.R ====",
+        paste("Run:", format(Sys.time(), "%Y-%m-%d %H:%M:%S %Z")), capture.output(sessionInfo())),
+      file = file.path(dir_stats, "sessionInfo.txt"), sep = "\n", append = TRUE)
+  message("Part 2 statistics done.")
+  
+})
+
+local({
+  suppressPackageStartupMessages({
+    library(metafor); library(meta); library(dplyr); library(tidyr); library(ggplot2); library(ragg)
+  })
+  set.seed(20251123)
+  
+  draw_EF <- TRUE   # S14/S15/S17/S18 (authors reviewed the E and F CSVs on 2026-11-23)
+  
+  root     <- "output/reanalysis"
+  dir_data <- file.path(root, "data"); dir_stats <- file.path(root, "statistics")
+  dir_sup  <- "figures/supplementary"; dir.create(dir_sup, recursive = TRUE, showWarnings = FALSE)
+  rcsv <- function(f) read.csv(file.path(dir_stats, f), stringsAsFactors = FALSE)
+  expit <- plogis
+  fp <- function(p) ifelse(p < 0.001, "<0.001", sprintf("%.3f", p))
+  
+  ## Supplementary numbering (no S7) and display names
+  supp <- data.frame(
+    pool = c("molecular_PKoV","molecular_PEDV","molecular_PCV2","molecular_PoRV","molecular_PCV3","molecular_PRRSV",
+             "molecular_PDCoV","molecular_HEV","molecular_TGEV","serological_HEV","serological_IAV_H1N1","serological_PRV"),
+    s_no = c("S1","S2","S3","S4","S5","S6","S8","S9","S10","S11","S12","S13"),
+    s16_no = paste0("S16.", 1:12),
+    name = c("PKoV","PEDV","PCV2","PoRV","PCV3","PRRSV","PDCoV","HEV","TGEV","HEV","IAV (H1N1)","PRV (gE)"),
+    endpoint = c(rep("molecular", 9), rep("serological", 3)), stringsAsFactors = FALSE)
+  supp$display <- paste0(supp$name, ", ", supp$endpoint, ifelse(supp$endpoint == "molecular", " (prevalence)", " (seroprevalence)"))
+  group_order <- c("molecular_PEDV","molecular_PDCoV","molecular_TGEV","molecular_PoRV","molecular_PKoV",
+                   "molecular_PCV2","molecular_PCV3","molecular_PRRSV","molecular_HEV",
+                   "serological_HEV","serological_IAV_H1N1","serological_PRV")
+  group_of <- function(p) dplyr::case_when(p %in% group_order[1:5] ~ "Enteric", p %in% group_order[6:7] ~ "Circoviruses",
+                                           p %in% group_order[8:9] ~ "Other", TRUE ~ "Serological")
+  short_lab <- function(p) supp$name[match(p, supp$pool)]
+  
+  A  <- rcsv("A_three_level_vs_current.csv")
+  B  <- rcsv("B_leave_one_study_out.csv")
+  D  <- rcsv("D_small_study_tests_study_level.csv")
+  TF <- rcsv("D_trimfill_study_level_hypothetical.csv")
+  
+  ## ---- helpers -----------------------------------------------------------------------------------
+  save_base <- function(name, w, h, fun) {
+    f <- file.path(dir_sup, name)
+    agg_tiff(paste0(f, ".tiff"), width = w, height = h, units = "in", res = 300, compression = "lzw", background = "white"); fun(); invisible(dev.off())
+    agg_jpeg(paste0(f, ".jpg"), width = w, height = h, units = "in", res = 300, quality = 95, background = "white"); fun(); invisible(dev.off())
+    cairo_pdf(paste0(f, ".pdf"), width = w, height = h, pointsize = 8, bg = "white"); fun(); invisible(dev.off())
+  }
+  save_gg <- function(p, name, w, h) {
+    f <- file.path(dir_sup, name)
+    ggsave(paste0(f, ".tiff"), p, width = w, height = h, dpi = 300, compression = "lzw", device = agg_tiff)
+    ggsave(paste0(f, ".jpg"),  p, width = w, height = h, dpi = 300, device = agg_jpeg)
+    ggsave(paste0(f, ".pdf"),  p, width = w, height = h, device = cairo_pdf)
+  }
+  caption <- function(name, txt) writeLines(strwrap(txt, 110), file.path(dir_sup, paste0(name, "_caption_draft.txt")))
+  theme_j <- function() theme_bw(base_size = 8) %+replace%
+    theme(axis.text = element_text(size = 8, colour = "black"), axis.title = element_text(size = 8),
+          strip.text = element_text(size = 8), legend.text = element_text(size = 8),
+          legend.title = element_text(size = 8), plot.caption = element_text(size = 8, hjust = 0),
+          panel.grid.minor = element_blank())
+  
+  fit_3level <- function(d, mods = NULL) {
+    es <- escalc(measure = "PLO", xi = positive_sample, ni = sample_size, data = d)
+    if (is.null(mods)) rma.mv(yi, vi, random = ~ 1 | study_ID/dataset_id, data = es, method = "REML", test = "t", dfs = "contain")
+    else rma.mv(yi, vi, mods = mods, random = ~ 1 | study_ID/dataset_id, data = es, method = "REML", test = "t", dfs = "contain")
+  }
+  I2_levels <- function(m) {
+    W <- diag(1 / m$vi); X <- model.matrix(m)
+    P <- W - W %*% X %*% solve(t(X) %*% W %*% X) %*% t(X) %*% W
+    100 * m$sigma2 / (sum(m$sigma2) + (m$k - m$p) / sum(diag(P)))
+  }
+  nice <- function(x) gsub("_", " ", x)
+  stratum_label <- function(d) {
+    parts <- cbind(ifelse(is.na(d$province) | d$province == "", NA, d$province),
+                   ifelse(is.na(d$pig_type) | d$pig_type == "", NA, nice(d$pig_type)),
+                   ifelse(is.na(d$sampling_year), NA, as.character(d$sampling_year)))
+    apply(parts, 1, function(r) paste(na.omit(r), collapse = ", "))
+  }
+  
+  ## ---- Forest plot (dataset level, grouped by study, three-level diamond + PI) -------------------
+  draw_forest <- function(d, title, check_row = NULL) {
+    first_year <- d %>% group_by(study_ID) %>% summarise(y = min(sampling_year, na.rm = TRUE), lab = first(pub_ID), .groups = "drop") %>%
+      arrange(y, lab, study_ID)
+    d <- d %>% mutate(study_ID = factor(study_ID, levels = first_year$study_ID)) %>% arrange(study_ID, sampling_year) %>%
+      mutate(study_ID = as.character(study_ID))
+    m <- fit_3level(d); p <- predict(m); I2 <- I2_levels(m)
+    if (!is.null(check_row)) stopifnot(abs(expit(p$pred) - check_row$ml3_est) < 1e-6,
+                                       abs(expit(p$ci.lb) - check_row$ml3_ci_lb) < 1e-6,
+                                       abs(expit(p$pi.lb) - check_row$ml3_pi_lb) < 1e-6)
+    ## row positions: study header row, then its datasets
+    rows <- numeric(nrow(d)); hdr_rows <- c(); hdr_lab <- c(); r <- 0
+    for (s in rev(unique(d$study_ID))) {
+      idx <- which(d$study_ID == s)
+      rows[rev(idx)] <- r + seq_along(idx); r <- r + length(idx) + 1
+      hdr_rows <- c(hdr_rows, r); hdr_lab <- c(hdr_lab, paste0(d$pub_ID[idx[1]], " (", s, ")")); r <- r + 0.4
+    }
+    top <- max(hdr_rows)
+    function() {
+      par(mar = c(4.2, 0.5, 3.6, 0.5), ps = 8, cex = 1, family = "sans")
+      forest(m, transf = transf.ilogit, slab = paste0("   ", stratum_label(d)),
+             ilab = paste0(d$positive_sample, "/", d$sample_size), ilab.xpos = -0.08, ilab.pos = 2,
+             rows = rows, ylim = c(-2, top + 2.5), xlim = c(-1.75, 1.72), alim = c(0, 1), at = seq(0, 1, 0.25),
+             refline = NA, addpred = TRUE, digits = 2, cex = 1, psize = 0.8,
+             header = c("Study (study ID) / dataset stratum", "Prevalence [95% CI]"),
+             mlab = sprintf("Three-level model (95%% PI %.2f to %.2f)", expit(p$pi.lb), expit(p$pi.ub)),
+             xlab = "Prevalence")
+      text(-0.08, top + 1.5, "Positive/N", pos = 2, font = 2)
+      text(-1.75, hdr_rows, hdr_lab, pos = 4, font = 2)
+      mtext(title, side = 3, line = 2.3, adj = 0, font = 2)
+      mtext(sprintf("%d studies, %d datasets, N = %s; \u03c3\u00b2 study = %.2f, \u03c3\u00b2 dataset = %.2f; I\u00b2 total = %.1f%% (study %.1f%%, dataset %.1f%%)",
+                    n_distinct(d$study_ID), nrow(d), format(sum(d$sample_size), big.mark = ","),
+                    m$sigma2[1], m$sigma2[2], sum(I2), I2[1], I2[2]), side = 3, line = 1.2, adj = 0)
+    }
+  }
+  forest_height <- function(d) 1.6 + 0.155 * (nrow(d) + 1.4 * n_distinct(d$study_ID) + 4)
+  
+  ## ---- Funnel plot (study level, with hypothetical trim-and-fill points) --------------------------
+  draw_funnel <- function(agg, title, check = TRUE, pool = NULL) {
+    m  <- metaprop(event = positive_sample, n = sample_size, studlab = pub_ID, data = agg, sm = "PLOGIT",
+                   method = "Inverse", common = FALSE, random = TRUE, method.tau = "REML", method.random.ci = "HK")
+    tf <- trimfill(m)
+    k  <- nrow(agg)
+    if (k >= 10) {
+      eg <- metabias(m, method.bias = "Egger", k.min = 10); bg <- metabias(m, method.bias = "Begg", k.min = 10)
+      test_txt <- sprintf("Egger p = %s; Begg p = %s", fp(eg$p.value), fp(bg$p.value))
+      if (check && !is.null(pool)) stopifnot(abs(eg$p.value - D$egger_p[D$pool == pool]) < 1e-8,
+                                             abs(bg$p.value - D$begg_p[D$pool == pool]) < 1e-8)
+    } else test_txt <- "Asymmetry tests not performed (k < 10)"
+    if (check && !is.null(pool)) stopifnot(tf$k0 == TF$trimfill_k0_imputed[TF$pool == pool])
+    filled <- if (is.null(tf$trimfill)) rep(FALSE, length(tf$TE)) else tf$trimfill
+    function() {
+      par(mar = c(5.8, 3.4, 2.6, 0.6), ps = 8, cex = 1, family = "sans", mgp = c(2.1, 0.5, 0))
+      se <- tf$seTE; te <- tf$TE; mu <- m$TE.random
+      ymax <- max(se) * 1.05
+      xr <- range(c(te, mu - 1.96 * ymax, mu + 1.96 * ymax))
+      plot(te, se, type = "n", ylim = c(ymax, 0), xlim = xr, xaxt = "n", las = 1,
+           xlab = "Prevalence (logit scale)", ylab = "Standard error (logit)")
+      probs <- c(0.01, 0.1, 0.25, 0.5, 0.75, 0.9, 0.99)
+      at <- qlogis(probs); keep <- at >= xr[1] & at <= xr[2]
+      axis(1, at = at[keep], labels = format(probs[keep], drop0trailing = TRUE))
+      sev <- seq(0, ymax, length.out = 50)
+      lines(mu - 1.96 * sev, sev, lty = 3, col = "grey40"); lines(mu + 1.96 * sev, sev, lty = 3, col = "grey40")
+      segments(mu, 0, mu, ymax, col = "grey40")
+      points(te[!filled], se[!filled], pch = 19, col = "#0072B2", cex = 0.9)
+      if (any(filled)) points(te[filled], se[filled], pch = 1, col = "#D55E00", cex = 0.9)
+      mtext(title, side = 3, line = 1.4, adj = 0, font = 2)
+      mtext(test_txt, side = 3, line = 0.4, adj = 0)
+      legend("bottomleft", inset = c(-0.12, -0.5), xpd = NA, bty = "n", pch = c(19, 1), col = c("#0072B2", "#D55E00"),
+             legend = c(sprintf("Studies (k = %d)", k), sprintf("Hypothetical, trim-and-fill (%d)", sum(filled))))
+    }
+  }
+  
+  ## ---- S1-S13: forest (.1) and funnel (.2) ------------------------------------------------------
+  for (i in seq_len(nrow(supp))) {
+    pl <- supp$pool[i]; sn <- supp$s_no[i]
+    d <- read.csv(file.path(dir_data, paste0("pool_", pl, ".csv")), stringsAsFactors = FALSE)
+    nm1 <- paste0("Fig", sn, ".1_forest_", pl)
+    save_base(nm1, 7.08, forest_height(d), draw_forest(d, supp$display[i], A[A$pool == pl, ]))
+    caption(nm1, paste0("Figure ", sn, ".1. Forest plot of ", supp$display[i], " in surveillance studies from mainland China ",
+      "(sampling years ", min(d$sampling_year, na.rm = TRUE), "-", max(d$sampling_year, na.rm = TRUE), "). One row per dataset ",
+      "(extracted stratum: province, pig type, sampling year), grouped under its study (first author, year; study ID). ",
+      "Squares = dataset prevalence (positives/specimens tested) with 95% CI. The diamond is the pooled estimate from a ",
+      "three-level random-effects model on the logit scale (datasets nested within studies; REML; t-based 95% CI with ",
+      "study-level degrees of freedom); the line through the diamond is the 95% prediction interval. Sigma-squared study and ",
+      "sigma-squared dataset are the between-study and within-study variance components; I-squared is shown in total and by level."))
+    agg <- read.csv(file.path(dir_data, paste0("study_level_", pl, ".csv")), stringsAsFactors = FALSE)
+    nm2 <- paste0("Fig", sn, ".2_funnel_", pl)
+    save_base(nm2, 3.35, 3.8, draw_funnel(agg, supp$display[i] |> sub(pattern = " \\((sero)?prevalence\\)$", replacement = ""), TRUE, pl))
+    caption(nm2, paste0("Figure ", sn, ".2. Study-level funnel plot for ", supp$display[i], ". Filled points: one aggregated ",
+      "estimate per study (sum of positives over sum of specimens tested across that study's datasets; k = ", nrow(agg), "), ",
+      "on the logit scale (axis labels back-transformed). The vertical line is the study-level random-effects estimate ",
+      "(inverse variance, REML) and dotted lines its pseudo 95% limits. Open points are hypothetical studies imputed by ",
+      "trim-and-fill (a hypothetical sensitivity analysis, not a corrected estimate). Egger's and Begg's tests are reported only ",
+      "when at least 10 studies are available."))
+    message("done ", sn)
+  }
+  
+  ## ---- S16: leave-one-study-out (three-level) -----------------------------------------------------
+  for (i in seq_len(nrow(supp))) {
+    pl <- supp$pool[i]; nm <- paste0("Fig", supp$s16_no[i], "_leave_one_study_out_", pl)
+    b <- B %>% filter(pool == pl, model == "three_level") %>%
+      mutate(lab = paste0(omitted_pub_ID, " (", omitted_study_ID, ")"),
+             flag = ifelse(flag_rel_gt10, ">10% relative change", "\u226410% relative change")) %>% arrange(desc(lab))
+    b$lab <- factor(b$lab, levels = b$lab)
+    p <- ggplot(b, aes(y = lab, x = loso_est)) +
+      annotate("rect", xmin = b$full_ci_lb[1], xmax = b$full_ci_ub[1], ymin = -Inf, ymax = Inf, fill = "grey88") +
+      geom_vline(xintercept = b$full_est[1], colour = "grey30") +
+      geom_errorbarh(aes(xmin = loso_ci_lb, xmax = loso_ci_ub), height = 0.25, colour = "grey45") +
+      geom_point(aes(colour = flag, shape = flag), size = 1.8) +
+      scale_colour_manual(values = c(">10% relative change" = "#D55E00", "\u226410% relative change" = "#0072B2"), drop = FALSE) +
+      scale_shape_manual(values = c(">10% relative change" = 17, "\u226410% relative change" = 16), drop = FALSE) +
+      labs(x = "Pooled prevalence after omitting the study (95% CI)", y = "Omitted study", colour = NULL, shape = NULL,
+           title = supp$display[i]) +
+      theme_j() + theme(legend.position = "bottom", plot.title = element_text(size = 8, face = "bold"))
+    save_gg(p, nm, 5.5, 1.6 + 0.17 * nrow(b))
+    caption(nm, paste0("Figure ", supp$s16_no[i], ". Leave-one-study-out analysis for ", supp$display[i], ". Each row is the ",
+      "three-level pooled estimate (95% CI) after removing all datasets of one study. The vertical line and grey band are the ",
+      "full-data estimate and its 95% CI. Triangles mark studies whose omission changes the estimate by more than 10% (relative)."))
+  }
+  
+  ## ---- S19: model comparison ---------------------------------------------------------------------
+  lv <- c("Three-level (primary)", "Nested binomial GLMM (sensitivity)", "Independent-dataset IV (previous)", "Independent binomial GLMM")
+  s19 <- bind_rows(
+    A %>% transmute(pool, model = lv[1], est = ml3_est, lb = ml3_ci_lb, ub = ml3_ci_ub),
+    A %>% transmute(pool, model = lv[2], est = glmer_nested_est, lb = glmer_nested_ci_lb, ub = glmer_nested_ci_ub),
+    A %>% transmute(pool, model = lv[3], est = current_est, lb = current_ci_lb, ub = current_ci_ub),
+    A %>% transmute(pool, model = lv[4], est = glmm_est, lb = glmm_ci_lb, ub = glmm_ci_ub)) %>%
+    mutate(group = factor(group_of(pool), levels = c("Enteric", "Circoviruses", "Other", "Serological")),
+           virus = factor(short_lab(pool), levels = rev(unique(short_lab(group_order)))),
+           model = factor(model, levels = lv))
+  p19 <- ggplot(s19, aes(x = est, y = virus, colour = model, shape = model)) +
+    geom_pointrange(aes(xmin = lb, xmax = ub), position = position_dodge(width = 0.75, reverse = TRUE), size = 0.25, linewidth = 0.4) +
+    facet_grid(group ~ ., scales = "free_y", space = "free_y") +
+    scale_colour_manual(values = c("#0072B2", "#CC79A7", "#1b1b1b", "#E69F00")) +
+    scale_shape_manual(values = c(15, 17, 16, 18)) +
+    scale_x_continuous(limits = c(0, 1), breaks = seq(0, 1, 0.25)) +
+    labs(x = "Pooled prevalence (95% CI)", y = NULL, colour = NULL, shape = NULL) +
+    theme_j() + theme(legend.position = "bottom") + guides(colour = guide_legend(nrow = 2))
+  save_gg(p19, "FigS19_model_comparison", 7.08, 6.2)
+  caption("FigS19_model_comparison", paste("Figure S19. Pooled prevalence by model for the 12 pools (molecular pools grouped by",
+    "virus type; serological pools below). Three-level random-effects model (datasets nested in studies; primary);",
+    "nested binomial GLMM (sensitivity; Wald 95% CI); independent-dataset inverse-variance model (previous primary analysis);",
+    "independent binomial GLMM. Bars are 95% CIs. HEV (molecular) nested GLMM had a singular fit (dataset variance ~0)."))
+  
+  ## ---- S20: subgroup GLMM (re-export of Fig C) ---------------------------------------------------
+  Ccat <- rcsv("C_subgroup_categories.csv") %>% filter(analysed, eligible, !is.na(glmm_est)) %>%
+    mutate(variant = factor(variant, levels = c("i_ge3_studies", "ii_ge5_if_I2ge50"),
+                            labels = c("(i) \u22653 studies", "(ii) \u22655 studies if I\u00b2 \u226550%")),
+           var_lab = c(pig_type = "pig type", province = "province", season = "season")[subgroup_variable],
+           panel = paste0(short_lab(dataset), ", ", sub("_.*", "", dataset), "\nby ", var_lab),
+           category = nice(category))
+  Ccat$panel <- factor(Ccat$panel, levels = unique(Ccat$panel[order(match(Ccat$dataset, group_order), Ccat$subgroup_variable)]))
+  p20 <- ggplot(Ccat, aes(x = glmm_est, y = category, colour = variant, shape = variant)) +
+    geom_pointrange(aes(xmin = glmm_ci_lb, xmax = glmm_ci_ub), position = position_dodge(width = 0.6), size = 0.2, linewidth = 0.4) +
+    facet_wrap(~ panel, scales = "free_y", ncol = 3) +
+    scale_colour_manual(values = c("#0072B2", "#D55E00")) +
+    scale_x_continuous(limits = c(0, 1), breaks = seq(0, 1, 0.25), labels = c("0", "0.25", "0.5", "0.75", "1")) +
+    labs(x = "Pooled prevalence, binomial GLMM (95% CI)", y = NULL, colour = "Eligibility rule", shape = "Eligibility rule") +
+    theme_j() + theme(legend.position = "bottom")
+  save_gg(p20, "FigS20_subgroup_GLMM", 7.08, 8.2)
+  caption("FigS20_subgroup_GLMM", paste("Figure S20. Subgroup estimates by pig type, province and season from a binomial GLMM",
+    "fitted per category, with zero-event datasets retained. Two eligibility rules: (i) at least 3 studies per category;",
+    "(ii) at least 5 studies when the category I-squared is at least 50%. Bars are 95% CIs. Omnibus tests are in Table S10;",
+    "no pairwise comparisons are made."))
+  
+  ## ---- Items E and F figures (S14, S15.1, S15.2, S17, S18) ----------------------------------------
+  if (draw_EF) {
+    E <- rcsv("E_quality_stratified_three_level.csv")
+    s14 <- bind_rows(
+      E %>% transmute(pool, set = "All studies", k = all_k_studies, est = all_est, lb = all_ci_lb, ub = all_ci_ub),
+      E %>% transmute(pool, set = "High-quality studies only", k = high_k_studies, est = high_est, lb = high_ci_lb, ub = high_ci_ub)) %>%
+      mutate(group = factor(group_of(pool), levels = c("Enteric", "Circoviruses", "Other", "Serological")),
+             virus = factor(short_lab(pool), levels = rev(unique(short_lab(group_order)))),
+             set = factor(set, levels = c("All studies", "High-quality studies only")))
+    ne <- E %>% filter(status == "not estimable (k<5)") %>%
+      mutate(group = factor(group_of(pool), levels = levels(s14$group)), virus = factor(short_lab(pool), levels = levels(s14$virus)))
+    p14 <- ggplot(s14 %>% filter(!is.na(est)), aes(x = est, y = virus, colour = set, shape = set)) +
+      geom_pointrange(aes(xmin = lb, xmax = ub), position = position_dodge(width = 0.6, reverse = TRUE), size = 0.25, linewidth = 0.4) +
+      geom_text(data = ne, aes(x = 0.98, y = virus, label = "high-quality only: not estimable (k<5)"), inherit.aes = FALSE,
+                size = 8 / .pt, hjust = 1, colour = "grey30") +
+      facet_grid(group ~ ., scales = "free_y", space = "free_y") +
+      scale_colour_manual(values = c("#0072B2", "#E69F00")) + scale_shape_manual(values = c(15, 16)) +
+      scale_x_continuous(limits = c(0, 1), breaks = seq(0, 1, 0.25)) +
+      labs(x = "Pooled prevalence, three-level model (95% CI)", y = NULL, colour = NULL, shape = NULL) +
+      theme_j() + theme(legend.position = "bottom")
+    save_gg(p14, "FigS14_quality_stratified", 7.08, 5.2)
+    caption("FigS14_quality_stratified", paste("Figure S14. Three-level pooled prevalence using all studies versus",
+      "high-quality studies only (study_quality = High; low-quality studies were already excluded). Bars are 95% CIs.",
+      "Pools in which every study is high quality (PCV2, PCV3 and all serological pools) give identical estimates;",
+      "PKoV has fewer than 5 high-quality studies and is not estimable."))
+  
+    pedv <- read.csv(file.path(dir_data, "pool_molecular_PEDV.csv"), stringsAsFactors = FALSE) %>% filter(study_quality == "High")
+    save_base("FigS15.1_forest_PEDV_high_quality", 7.08, forest_height(pedv),
+              draw_forest(pedv, "PEDV, molecular (prevalence): high-quality studies only"))
+    caption("FigS15.1_forest_PEDV_high_quality", paste("Figure S15.1. Forest plot of PEDV prevalence restricted to",
+      "high-quality studies. Layout and model as in Figure S2.1 (three-level random-effects model, datasets nested within studies;",
+      "95% CI and 95% prediction interval)."))
+    pedv_agg <- pedv %>% group_by(study_ID) %>% summarise(pub_ID = paste(unique(pub_ID), collapse = "; "),
+      positive_sample = sum(positive_sample), sample_size = sum(sample_size), .groups = "drop")
+    save_base("FigS15.2_funnel_PEDV_high_quality", 3.35, 3.8, draw_funnel(pedv_agg, "PEDV, high-quality studies", FALSE))
+    caption("FigS15.2_funnel_PEDV_high_quality", paste("Figure S15.2. Study-level funnel plot for PEDV restricted to high-quality",
+      "studies (one aggregated estimate per study). Construction as in Figure S2.2; open points are hypothetical trim-and-fill studies."))
+  
+    Fcat <- rcsv("F_subgroup_three_level.csv"); Fom <- rcsv("F_subgroup_three_level_omnibus.csv")
+    draw_sub <- function(ds, var, title, name, s_no) {
+      cats <- Fcat %>% filter(dataset == ds, subgroup_variable == var)
+      om <- Fom %>% filter(dataset == ds, subgroup_variable == var)
+      dd <- read.csv(file.path(dir_data, paste0("subgroup_", ds, "__", var, "__i_ge3_studies.csv")), stringsAsFactors = FALSE) %>%
+        filter(.data[[var]] %in% cats$category) %>% mutate(category = .data[[var]], p = positive_sample / sample_size)
+      lv <- cats$category
+      cats <- cats %>% mutate(lab = sprintf("%s\n%d studies, %d datasets, N = %s", nice(category), k_studies, datasets, format(N, big.mark = ",")),
+                              category = factor(category, levels = rev(lv)))
+      dd$category <- factor(dd$category, levels = rev(lv))
+      p <- ggplot(cats, aes(y = category)) +
+        geom_jitter(data = dd, aes(x = p, y = category), height = 0.12, width = 0, colour = "grey60", size = 1, alpha = 0.7) +
+        geom_errorbarh(aes(xmin = ci_lb, xmax = ci_ub), height = 0.2, colour = "#0072B2", linewidth = 0.6) +
+        geom_point(aes(x = est), shape = 15, size = 2.4, colour = "#0072B2") +
+        scale_y_discrete(labels = setNames(cats$lab, cats$category)) +
+        scale_x_continuous(limits = c(0, 1), breaks = seq(0, 1, 0.25)) +
+        labs(x = "Prevalence", y = NULL, title = title,
+             subtitle = sprintf("Three-level omnibus test: F(%d, %d) = %.2f, p = %s", om$df1, om$df2, om$F_value, fp(om$p_value))) +
+        theme_j() + theme(plot.title = element_text(size = 8, face = "bold"), plot.subtitle = element_text(size = 8))
+      save_gg(p, name, 5.5, 2.8)
+      caption(name, paste0("Figure ", s_no, ". ", title, ". Blue squares and bars: category estimates (95% CI) from a three-level ",
+        "random-effects model with category as moderator (datasets nested within studies; REML; t-tests with containment degrees ",
+        "of freedom). Grey points: individual datasets (positives/specimens tested). ", om$studies_in_more_than_one_category,
+        " studies contribute datasets to more than one category. The omnibus moderator test is shown; no pairwise comparisons are made."))
+    }
+    draw_sub("molecular_PEDV", "pig_type", "PEDV, molecular, by pig type", "FigS17_PEDV_pig_type_three_level", "S17")
+    draw_sub("molecular_PoRV", "province", "PoRV, molecular, by province", "FigS18_PoRV_province_three_level", "S18")
+  }
+  
+  cat(c("", "==== Part 2 supplementary figures: figures_supp_reviewer3.R ====",
+        paste("Run:", format(Sys.time(), "%Y-%m-%d %H:%M:%S %Z")), capture.output(sessionInfo())),
+      file = file.path(dir_stats, "sessionInfo.txt"), sep = "\n", append = TRUE)
+  message("Supplementary figures written to ", dir_sup)
+  
+})
+
+local({
+  suppressPackageStartupMessages({ library(metafor); library(dplyr); library(ggplot2); library(ragg) })
+  dir_data  <- "output/reanalysis/data"; dir_stats <- "output/reanalysis/statistics"
+  dir_loo   <- "figures/loo_sensitivity"; dir.create(dir_loo, recursive = TRUE, showWarnings = FALSE)
+  expit <- plogis
+  pool_order <- c("molecular_PEDV","molecular_PDCoV","molecular_TGEV","molecular_PoRV","molecular_PKoV",
+                  "molecular_PCV2","molecular_PCV3","molecular_PRRSV","molecular_HEV",
+                  "serological_HEV","serological_IAV_H1N1","serological_PRV")
+  fit3 <- function(d) {
+    es <- escalc(measure = "PLO", xi = positive_sample, ni = sample_size, data = d)
+    rma.mv(yi, vi, random = ~ 1 | study_ID/dataset_id, data = es, method = "REML", test = "t", dfs = "contain")
+  }
+  theme_j <- theme_bw(base_size = 8) +
+    theme(axis.text = element_text(size = 8, colour = "black"), axis.title = element_text(size = 8),
+          legend.text = element_text(size = 8), plot.title = element_text(size = 8, face = "bold"),
+          panel.grid.minor = element_blank(), legend.position = "bottom")
+  
+  ## ---- leave-one-study-out by study-quality set (three-level model) ----
+  loo_all <- list()
+  for (pl in pool_order) {
+    d_all <- read.csv(file.path(dir_data, paste0("pool_", pl, ".csv")), stringsAsFactors = FALSE)
+    for (set in c("High + Moderate", "High Only")) {
+      d <- if (set == "High Only") d_all %>% filter(study_quality == "High") else d_all
+      if (n_distinct(d$study_ID) < 5) next
+      full <- predict(fit3(d))
+      res <- bind_rows(lapply(sort(unique(d$study_ID)), function(s) {
+        p <- predict(fit3(d %>% filter(study_ID != s)))
+        data.frame(pool = pl, quality_set = set, omitted_study_ID = s,
+                   omitted_pub_ID = paste(unique(d$pub_ID[d$study_ID == s]), collapse = "; "),
+                   full_est = expit(full$pred), full_ci_lb = expit(full$ci.lb), full_ci_ub = expit(full$ci.ub),
+                   loso_est = expit(p$pred), loso_ci_lb = expit(p$ci.lb), loso_ci_ub = expit(p$ci.ub))
+      })) %>% mutate(rel_change_pct = 100 * (loso_est - full_est) / full_est,
+                     flag_rel_gt10 = abs(rel_change_pct) > 10,
+                     flag_outside_full_CI = loso_est < full_ci_lb | loso_est > full_ci_ub)
+      loo_all[[paste(pl, set)]] <- res
+      b <- res %>% mutate(lab = paste0(omitted_pub_ID, " (", omitted_study_ID, ")"),
+                          flag = ifelse(flag_rel_gt10, ">10% relative change", "≤10% relative change")) %>% arrange(desc(lab))
+      b$lab <- factor(b$lab, levels = b$lab)
+      p <- ggplot(b, aes(y = lab, x = loso_est)) +
+        annotate("rect", xmin = b$full_ci_lb[1], xmax = b$full_ci_ub[1], ymin = -Inf, ymax = Inf, fill = "grey88") +
+        geom_vline(xintercept = b$full_est[1], colour = "grey30") +
+        geom_errorbar(aes(xmin = loso_ci_lb, xmax = loso_ci_ub), width = 0.25, colour = "grey45", orientation = "y") +
+        geom_point(aes(colour = flag, shape = flag), size = 1.8) +
+        scale_colour_manual(values = c(">10% relative change" = "#D55E00", "≤10% relative change" = "#0072B2"), drop = FALSE) +
+        scale_shape_manual(values = c(">10% relative change" = 17, "≤10% relative change" = 16), drop = FALSE) +
+        labs(x = "Pooled prevalence after omitting the study (95% CI)", y = "Omitted study", colour = NULL, shape = NULL,
+             title = paste0("Leave-one-study-out (three-level model): ", sub("_", " ", pl), ", ", tolower(set))) + theme_j
+      ggsave(file.path(dir_loo, paste0("loo_sensitivity_df_", pl, "_", gsub(" ", "_", set), ".jpg")), p,
+             width = 5.5, height = 1.6 + 0.17 * nrow(b), dpi = 300, device = agg_jpeg, bg = "white")
+    }
+  }
+  write.csv(bind_rows(loo_all), file.path(dir_stats, "G_loo_three_level_by_quality.csv"), row.names = FALSE)
+  
+  ## ---- Figure_Sensitivity_pooled_prev: all studies vs high quality only (three-level, molecular) ----
+  E <- read.csv(file.path(dir_stats, "E_quality_stratified_three_level.csv"), stringsAsFactors = FALSE)
+  groups <- list("Enteric viruses" = c("PEDV","PDCoV","TGEV","PoRV","PKoV"), "Circoviruses" = c("PCV2","PCV3"),
+                 "Other viruses" = c("PRRSV","HEV"))
+  E <- E %>% filter(grepl("^molecular_", pool)) %>% mutate(Virus = sub("^molecular_", "", pool))
+  fmt_b <- function(x) ifelse(x < 0.005, "<0.01", sprintf("%.2f", x))
+  W <- 7.087
+  draw_sens <- function() {
+    rows <- list()
+    for (g in names(groups)) {
+      rows[[length(rows) + 1]] <- list(type = "group", lab = g)
+      for (v in groups[[g]]) {
+        r <- E[E$Virus == v, ]
+        if (r$status == "identical (all studies high quality)") {
+          rows[[length(rows) + 1]] <- list(type = "row", lab = paste0(v, ", all studies high quality"), k = r$all_k_studies,
+            ds = r$all_datasets, N = r$all_N, est = r$all_est, lb = r$all_ci_lb, ub = r$all_ci_ub, plb = r$all_pi_lb, pub = r$all_pi_ub, hq = FALSE)
+        } else {
+          rows[[length(rows) + 1]] <- list(type = "row", lab = paste0(v, ", all studies"), k = r$all_k_studies,
+            ds = r$all_datasets, N = r$all_N, est = r$all_est, lb = r$all_ci_lb, ub = r$all_ci_ub, plb = r$all_pi_lb, pub = r$all_pi_ub, hq = FALSE)
+          if (r$status == "not estimable (k<5)")
+            rows[[length(rows) + 1]] <- list(type = "note", lab = paste0(v, ", high quality only"), note = sprintf("not estimable (%d studies)", r$high_k_studies))
+          else rows[[length(rows) + 1]] <- list(type = "row", lab = paste0(v, ", high quality only"), k = r$high_k_studies,
+            ds = r$high_datasets, N = r$high_N, est = r$high_est, lb = r$high_ci_lb, ub = r$high_ci_ub, plb = r$high_pi_lb, pub = r$high_pi_ub, hq = TRUE)
+        }
+      }
+    }
+    par(mar = c(0, 0, 0, 0), ps = 8, cex = 1, family = "sans", lend = 1)
+    plot.new(); plot.window(xlim = c(0, W), ylim = c(0, H), xaxs = "i", yaxs = "i")
+    x_lab <- 0.06; x_k <- 1.85; x_ds <- 2.38; x_n <- 3.15; f0 <- 3.25; f1 <- 4.75; x_ci <- 5.5; x_pi <- 6.55
+    fx <- function(p) f0 + p * (f1 - f0)
+    text(x_lab, H - 0.14, "Molecular endpoints: all studies vs high-quality studies only (three-level model)", adj = 0, font = 2)
+    yh <- H - 0.45
+    text(x_lab, yh, "Virus, study set", adj = 0, font = 2); text(x_k, yh, "Studies", font = 2); text(x_ds, yh, "Datasets", font = 2)
+    text(x_n, yh, "Samples", adj = c(1, 0.5), font = 2); text(x_ci, yh, "Pooled prevalence\n[95% CI]", font = 2); text(x_pi, yh, "95% PI", font = 2)
+    y <- H - 0.7; segments(0.04, y, W - 0.04, y, lwd = 0.8); y <- y - 0.16
+    for (r in rows) {
+      if (r$type == "group") text(x_lab, y, r$lab, adj = 0, font = 4)
+      else if (r$type == "note") { text(x_lab + 0.12, y, r$lab, adj = 0); text(x_ci, y, r$note, col = "grey30") }
+      else {
+        col <- if (r$hq) "#E69F00" else "#0072B2"
+        text(x_lab + 0.12, y, r$lab, adj = 0); text(x_k, y, r$k); text(x_ds, y, r$ds); text(x_n, y, format(r$N, big.mark = ","), adj = c(1, 0.5))
+        segments(fx(r$lb), y, fx(r$ub), y, col = col, lwd = 1.2)
+        points(fx(r$est), y, pch = if (r$hq) 17 else 15, col = col, cex = 1.1)
+        text(x_ci, y, sprintf("%.3f [%s, %s]", r$est, fmt_b(r$lb), fmt_b(r$ub))); text(x_pi, y, sprintf("[%s, %s]", fmt_b(r$plb), fmt_b(r$pub)))
+      }
+      y <- y - 0.23
+    }
+    y <- y + 0.23 / 2 - 0.02; segments(0.04, y, W - 0.04, y, lwd = 0.8)
+    ya <- y - 0.12; ticks <- seq(0, 1, 0.25)
+    segments(fx(0), ya, fx(1), ya, lwd = 0.8); segments(fx(ticks), ya, fx(ticks), ya - 0.05, lwd = 0.8)
+    text(fx(ticks), ya - 0.15, c("0", "0.25", "0.50", "0.75", "1")); text(fx(0.5), ya - 0.36, "Pooled prevalence")
+    invisible(H)
+  }
+  n_rows <- length(groups) + sum(sapply(groups, function(v) sum(ifelse(E$status[match(v, E$Virus)] == "identical (all studies high quality)", 1, 2))))
+  H <- 0.86 + 0.23 * n_rows + 0.85
+  for (ext in c("tiff", "jpg", "pdf")) {
+    f <- paste0("figures/Figure_Sensitivity_pooled_prev.", ext)
+    if (ext == "tiff") agg_tiff(f, width = W, height = H, units = "in", res = 300, compression = "lzw", background = "white")
+    if (ext == "jpg") agg_jpeg(f, width = W, height = H, units = "in", res = 300, quality = 95, background = "white")
+    if (ext == "pdf") cairo_pdf(f, width = W, height = H, pointsize = 8, bg = "white")
+    draw_sens(); invisible(dev.off())
+  }
+  
+})
+
+local({
+  suppressPackageStartupMessages({
+    library(dplyr); library(tidyr); library(stringr); library(ggplot2); library(sf); library(patchwork)
+    library(ragg); library(meta); library(ggpattern); library(ComplexHeatmap); library(grid)
+  })
+  set.seed(20251123)
+  
+  root    <- "."
+  out_dir <- "."
+  dir_fig <- "figures"; dir.create(dir_fig, recursive = TRUE, showWarnings = FALSE)
+  dir_stats <- "output/reanalysis/statistics"
+  W <- 7.08   # 180 mm
+  
+  save_gg <- function(p, name, w, h) {
+    f <- file.path(dir_fig, name)
+    ggsave(paste0(f, ".tiff"), p, width = w, height = h, dpi = 300, compression = "lzw", device = agg_tiff, bg = "white")
+    ggsave(paste0(f, ".jpg"),  p, width = w, height = h, dpi = 300, device = agg_jpeg, bg = "white")
+    ggsave(paste0(f, ".pdf"),  p, width = w, height = h, device = cairo_pdf, bg = "white")
+  }
+  save_grid <- function(name, w, h, fun) {
+    f <- file.path(dir_fig, name)
+    agg_tiff(paste0(f, ".tiff"), width = w, height = h, units = "in", res = 300, compression = "lzw", background = "white"); fun(); invisible(dev.off())
+    agg_jpeg(paste0(f, ".jpg"), width = w, height = h, units = "in", res = 300, quality = 95, background = "white"); fun(); invisible(dev.off())
+    cairo_pdf(paste0(f, ".pdf"), width = w, height = h, pointsize = 8, bg = "white"); fun(); invisible(dev.off())
+  }
+  caption <- function(name, txt) writeLines(strwrap(txt, 110), file.path(dir_fig, paste0(name, "_caption_draft.txt")))
+  theme_map <- function() theme_void(base_size = 8, base_family = "sans") %+replace%
+    theme(plot.title = element_text(size = 8, face = "bold", hjust = 0, margin = margin(b = 2)),
+          plot.subtitle = element_text(size = 8, hjust = 0, margin = margin(b = 2)),
+          legend.title = element_text(size = 8), legend.text = element_text(size = 8),
+          plot.tag = element_text(size = 9, face = "bold"), plot.caption = element_text(size = 8, hjust = 0))
+  
+  ## ---- Data (same input and quality filter as Part 1) -----------------------------------------
+  surv <- read.csv(file.path(root, "data/data_surv_single_20260802.csv"), encoding = "latin1", stringsAsFactors = FALSE) %>%
+    filter(study_quality != "Low") %>%
+    mutate(virus = trimws(virus), province = trimws(province), across(where(is.character), ~ enc2utf8(.)))
+  
+  ## shapefile (copied from load_shapefile())
+  normalize_adm1 <- function(x) {
+    x <- trimws(as.character(x)); x <- gsub("\\s*\\(.*\\)$", "", x)
+    x <- gsub("\\s+(Province|Municipality|Special Administrative Region|Autonomous Region)$", "", x, ignore.case = TRUE)
+    x <- gsub("^Xizang$", "Tibet", x, ignore.case = TRUE); x <- gsub("^Macao.*$", "Macau", x, ignore.case = TRUE)
+    gsub("^Hong\\s*Kong.*$", "Hong Kong", x, ignore.case = TRUE)
+  }
+  china <- st_read(file.path(root, "arcgis/shapefile/chn_admbnda_adm1_ocha_2020.shp"), quiet = TRUE) %>%
+    mutate(province_shp = normalize_adm1(ADM1_EN),
+           province_shp = case_when(province_shp == "Guangxi Zhuang" ~ "Guangxi", province_shp == "Xinjiang Uygur" ~ "Xinjiang",
+                                    province_shp == "Ningxia Hui" ~ "Ningxia", province_shp == "Nei Mongol" ~ "Inner Mongolia",
+                                    province_shp == "Xizang" ~ "Tibet", TRUE ~ province_shp))
+  out_scope <- c("Taiwan", "Hong Kong", "Macau")
+  
+  ## =============================================================================================
+  ## Fig 5 / Fig 6: temporal maps
+  ## =============================================================================================
+  ## Bins unchanged (half-open): [2000,2009), [2009,2015), [2015,2020), [2020,2024]; labels changed only.
+  period_of <- function(y) case_when(y >= 2000 & y < 2009 ~ "2000\u20132008", y >= 2009 & y < 2015 ~ "2009\u20132014",
+                                     y >= 2015 & y < 2020 ~ "2015\u20132019", y >= 2020 & y <= 2024 ~ "2020\u20132024")
+  periods <- c("2000\u20132008", "2009\u20132014", "2015\u20132019", "2020\u20132024")
+  
+  prov_period <- function(d) {
+    d %>% filter(independent_sample == "yes") %>%
+      transmute(study_ID, virus, province, sampling_year = as.integer(sampling_year),
+                sample_size = suppressWarnings(as.numeric(sample_size))) %>%
+      filter(!is.na(sampling_year), !is.na(province), sampling_year >= 2000, sampling_year <= 2024) %>%
+      mutate(period = period_of(sampling_year)) %>% filter(!is.na(period)) %>%
+      group_by(province, period) %>%
+      summarise(specimens_tested = sum(sample_size, na.rm = TRUE), studies = n_distinct(study_ID),
+                distinct_viruses_tested = n_distinct(virus, na.rm = TRUE), .groups = "drop") %>%
+      mutate(period = factor(period, levels = periods)) %>% arrange(province, period)
+  }
+  
+  temporal_panel <- function(pp, endpoint) {
+    max_s <- max(pp$specimens_tested); max_v <- max(pp$distinct_viruses_tested)
+    maps <- list()
+    for (i in seq_along(periods)) {
+      last <- i == length(periods)
+      dd <- china %>% left_join(pp %>% filter(period == periods[i]), by = c("province_shp" = "province")) %>%
+        mutate(specimens_tested = ifelse(province_shp %in% out_scope, NA, specimens_tested),
+               distinct_viruses_tested = ifelse(province_shp %in% out_scope, NA, distinct_viruses_tested))
+      maps[[length(maps) + 1]] <- ggplot(dd) + geom_sf(aes(fill = specimens_tested), linewidth = 0.1, colour = "grey40") +
+        scale_fill_viridis_c(trans = "log10", limits = c(1, max_s), option = "plasma", direction = -1, na.value = "grey85",
+                             name = "Specimens tested\n(log scale)", labels = scales::label_comma(),
+                             guide = if (last) guide_colorbar(barwidth = 9, barheight = 0.5, title.position = "top") else "none") +
+        labs(title = paste0("Specimens tested, ", periods[i])) + theme_map() + theme(legend.position = "bottom")
+      maps[[length(maps) + 1]] <- ggplot(dd) + geom_sf(aes(fill = distinct_viruses_tested), linewidth = 0.1, colour = "grey40") +
+        scale_fill_viridis_c(limits = c(1, max_v), option = "plasma", direction = -1, na.value = "grey85",
+                             name = "Distinct viruses tested",
+                             guide = if (last) guide_colorbar(barwidth = 9, barheight = 0.5, title.position = "top") else "none") +
+        labs(title = paste0("Distinct viruses tested, ", periods[i])) + theme_map() + theme(legend.position = "bottom")
+    }
+    wrap_plots(maps, ncol = 2) +
+      plot_annotation(tag_levels = "A",
+                      caption = "Grey: no published data (Taiwan, Hong Kong and Macau were outside the review scope).",
+                      theme = theme(plot.caption = element_text(size = 8, hjust = 0)))
+  }
+  
+  for (ep in c("molecular", "serological")) {
+    pp <- prov_period(surv %>% filter(diag_type == ep))
+    write.csv(pp, file.path(dir_stats, paste0("F_province_period_counts_", ep, ".csv")), row.names = FALSE)
+    fig_no <- if (ep == "molecular") "5" else "6"
+    nm <- if (ep == "molecular") "Figure_5_combined_temporal_molec" else "Figure_6_combined_temporal_sero"
+    save_gg(temporal_panel(pp, ep), nm, W, 9.4)
+    caption(nm, paste0("Figure ", fig_no, ". Spatiotemporal distribution of ", ep, " surveillance data on domestic swine viruses in ",
+      "mainland China, by sampling period (2000-2008, 2009-2014, 2015-2019, 2020-2024; sampling year assigned to one period). ",
+      "Left (A, C, E, G): specimens tested per province (primary records only, i.e. specimens counted once; log colour scale). ",
+      "Right (B, D, F, H): number of distinct viruses tested per province, irrespective of test result. Unit: specimens and ",
+      "virus types from ", ep, " surveillance datasets of studies rated moderate or high quality. Grey: no published data; ",
+      "Taiwan, Hong Kong and Macau were outside the review scope. Province-by-period counts, including the number of studies, are ",
+      "given in F_province_period_counts_", ep, ".csv."))
+  }
+  
+  ## =============================================================================================
+  ## Fig 9: provincial prevalence
+  ## =============================================================================================
+  ## Datasets: diag_type x virus (IAV H1N1 split), as in the working script; estimator unchanged:
+  ## pooled IV random-effects (REML, HK) when a province has >= 2 datasets, otherwise crude.
+  fig9_sets <- c("molecular_PEDV","molecular_PDCoV","molecular_TGEV","molecular_PoRV","molecular_PKoV",
+                 "molecular_PCV2","molecular_PCV3","molecular_PRRSV","molecular_HEV",
+                 "serological_HEV","serological_IAV_H1N1","serological_PRV")
+  get_set <- function(nm) {
+    ep <- sub("_.*", "", nm); v <- sub("^[a-z]+_", "", nm)
+    if (v == "IAV_H1N1") surv %>% filter(diag_type == ep, virus == "IAV", subtype_strain == "H1N1")
+    else surv %>% filter(diag_type == ep, virus == v)
+  }
+  province_profile <- function(d) {
+    desc <- d %>% group_by(province) %>%
+      summarise(n_datasets = n(), n_studies = n_distinct(study_ID), sample_number = sum(sample_size, na.rm = TRUE),
+                total_positive = sum(positive_sample, na.rm = TRUE), crude = total_positive / sample_number, .groups = "drop")
+    pooled <- d %>% group_by(province) %>% filter(n() >= 2) %>%
+      group_modify(~ tryCatch({
+        m <- metaprop(event = .x$positive_sample, n = .x$sample_size, studlab = .x$pub_ID, sm = "PLOGIT", method = "Inverse",
+                      method.tau = "REML", common = FALSE, random = TRUE, method.random.ci = "HK")
+        tibble(pooled = plogis(m$TE.random), fit_error = NA_character_)
+      }, error = function(e) tibble(pooled = NA_real_, fit_error = conditionMessage(e)))) %>% ungroup()
+    desc %>% left_join(pooled, by = "province") %>%
+      mutate(positivity = coalesce(pooled, crude),
+             prevalence_type = case_when(!is.na(pooled) ~ "Meta-analyzed", !is.na(crude) ~ "Crude (single study)", TRUE ~ "No data"),
+             fallback_to_crude = n_datasets >= 2 & is.na(pooled))
+  }
+  lab9 <- c(molecular_PEDV = "PEDV", molecular_PDCoV = "PDCoV", molecular_TGEV = "TGEV", molecular_PoRV = "PoRV",
+            molecular_PKoV = "PKoV", molecular_PCV2 = "PCV2", molecular_PCV3 = "PCV3", molecular_PRRSV = "PRRSV",
+            molecular_HEV = "HEV", serological_HEV = "HEV", serological_IAV_H1N1 = "IAV (H1N1)", serological_PRV = "PRV (gE)")
+  state_lv <- c("Pooled (meta-analysed)", "Crude (single dataset)", "No data")
+  maps9 <- list(); fallback <- list(); headers <- list()
+  for (nm in fig9_sets) {
+    d <- get_set(nm); pp <- province_profile(d)
+    fallback[[nm]] <- pp %>% filter(fallback_to_crude) %>% mutate(dataset = nm, .before = 1)
+    dd <- china %>% left_join(pp, by = c("province_shp" = "province")) %>%
+      mutate(positivity = ifelse(province_shp %in% out_scope, NA, positivity),
+             state = case_when(province_shp %in% out_scope | is.na(positivity) ~ state_lv[3],
+                               prevalence_type == "Meta-analyzed" ~ state_lv[1], TRUE ~ state_lv[2]),
+             state = factor(state, levels = state_lv))
+    k <- n_distinct(d$study_ID)
+    headers[[nm]] <- data.frame(dataset = nm, studies_study_ID = k, studies_pub_ID = n_distinct(d$pub_ID))
+    maps9[[nm]] <- ggplot(dd) +
+      geom_sf_pattern(aes(fill = positivity, pattern = state), colour = "grey40", linewidth = 0.1,
+                      pattern_fill = "black", pattern_colour = NA, pattern_density = 0.12, pattern_spacing = 0.025,
+                      pattern_angle = 45) +
+      scale_pattern_manual(values = c("Pooled (meta-analysed)" = "none", "Crude (single dataset)" = "stripe", "No data" = "none"),
+                           drop = FALSE, name = NULL,
+                           guide = guide_legend(override.aes = list(fill = c("white", "white", "grey85")))) +
+      scale_fill_viridis_c(option = "plasma", direction = -1, limits = c(0, 1), na.value = "grey85",
+                           name = "Prevalence", guide = guide_colorbar(barwidth = 9, barheight = 0.5, title.position = "top")) +
+      labs(title = paste0(lab9[[nm]], " (", sub("_.*", "", nm), ")"),
+           subtitle = sprintf("%d studies; %d provinces; %d\u2013%d", k, sum(!is.na(pp$positivity) & !pp$province %in% out_scope),
+                              min(d$sampling_year, na.rm = TRUE), max(d$sampling_year, na.rm = TRUE))) +
+      theme_map()
+  }
+  fig9 <- wrap_plots(maps9, ncol = 3) + plot_layout(guides = "collect") +
+    plot_annotation(tag_levels = "A") & theme(legend.position = "bottom")
+  save_gg(fig9, "Figure_9_prev_maps", W, 9.4)
+  write.csv(bind_rows(fallback), file.path(dir_stats, "F_fig9_fallback_provinces.csv"), row.names = FALSE)
+  write.csv(bind_rows(headers), file.path(dir_stats, "F_fig9_panel_study_counts.csv"), row.names = FALSE)
+  caption("Figure_9_prev_maps", paste("Figure 9. Provincial prevalence (molecular detection) and seroprevalence",
+    "(serological detection) for the 12 virus-endpoint combinations with at least 5 studies, grouped by virus type.",
+    "Panel headers give the number of distinct studies (study ID), provinces with data, and sampling years. For provinces with",
+    "at least two datasets, the value is a random-effects pooled estimate (inverse variance, logit, REML; descriptive, not the",
+    "primary model); provinces with a single dataset show the crude proportion and are hatched. Grey: no data (Taiwan, Hong Kong",
+    "and Macau were outside the review scope). Provinces where the pooled fit failed and fell back to the crude value are listed",
+    "in F_fig9_fallback_provinces.csv."))
+  
+  ## =============================================================================================
+  ## Fig 11: co-detection UpSet plots
+  ## =============================================================================================
+  coinf <- read.csv(file.path(root, "data/data_coinfection.csv"), stringsAsFactors = FALSE) %>%
+    filter(!study_ID %in% c("S005", "S013", "S021", "S051", "S089", "S284", "S301")) %>%
+    mutate(across(where(is.character), ~ enc2utf8(.))) %>% filter(province != "Multiple") %>%
+    mutate(across(virus_1:virus_4, ~ str_squish(.) %>% na_if(""))) %>%
+    mutate(across(virus_1:virus_4, ~ case_when(. %in% c("TTSuV1","TTSuV2") ~ "TTSuV", . %in% c("PPV2","PPV6","PPV7") ~ "PPV",
+                                               . == "GARV" ~ "PoRV", TRUE ~ .)))   # GARV relabelled PoRV
+  coinf$viruses <- lapply(seq_len(nrow(coinf)), function(i) unique(na.omit(unlist(coinf[i, paste0("virus_", 1:4)]))))
+  coinf$n_v <- lengths(coinf$viruses)
+  coinf <- coinf %>% filter(n_v > 0)
+  chk11 <- c(records = nrow(coinf), studies = n_distinct(coinf$study_ID), dual = sum(coinf$n_v == 2),
+             triple = sum(coinf$n_v == 3), quadruple = sum(coinf$n_v == 4))
+  print(chk11)
+  if (!all(chk11 == c(151, 36, 126, 21, 4))) stop("Fig 11 counts changed after relabelling GARV -> PoRV; stopping.")
+  
+  upset_one <- function(type, n) {
+    vl <- coinf$viruses[coinf$n_v == n]
+    vs <- unique(unlist(vl)); mat <- matrix(0, length(vl), length(vs), dimnames = list(NULL, vs))
+    for (i in seq_along(vl)) mat[i, vl[[i]]] <- 1
+    m <- make_comb_mat(mat)
+    UpSet(m, set_order = order(set_size(m), decreasing = TRUE), comb_order = order(comb_size(m), decreasing = TRUE),
+          pt_size = unit(1.8, "mm"), lwd = 1, height = unit(length(vs) * 0.30, "cm"),
+          top_annotation = HeatmapAnnotation(
+            "Records\n(exact\ncombination)" = anno_barplot(comb_size(m), border = FALSE, gp = gpar(fill = "#1F78B4"),
+              height = unit(1.6, "cm"), add_numbers = TRUE, numbers_gp = gpar(fontsize = 8), axis_param = list(gp = gpar(fontsize = 8))),
+            annotation_name_side = "left", annotation_name_rot = 0, annotation_name_offset = unit(0.9, "cm"), annotation_name_gp = gpar(fontsize = 8)),
+          right_annotation = rowAnnotation(
+            "Records containing\nvirus" = anno_barplot(set_size(m), border = FALSE, gp = gpar(fill = "#B22222"),
+              width = unit(2.2, "cm"), add_numbers = TRUE, numbers_gp = gpar(fontsize = 8), axis_param = list(gp = gpar(fontsize = 8))),
+            annotation_name_gp = gpar(fontsize = 8)),
+          row_names_gp = gpar(fontsize = 8),
+          column_title = paste0(type, " co-detection (n = ", length(vl), " records)"),
+          column_title_gp = gpar(fontsize = 9, fontface = "bold"))
+  }
+  ups <- list(upset_one("Dual", 2), upset_one("Triple", 3), upset_one("Quadruple", 4))
+  n_sets <- sapply(2:4, function(n) length(unique(unlist(coinf$viruses[coinf$n_v == n]))))
+  panel_cm <- n_sets * 0.30 + 4.1                 # matrix rows + title, top bars and right-axis labels
+  draw11 <- function() {
+    grid.newpage()
+    pushViewport(viewport(layout = grid.layout(3, 1, heights = unit(panel_cm, "cm"))))
+    for (i in 1:3) { pushViewport(viewport(layout.pos.row = i)); draw(ups[[i]], newpage = FALSE); upViewport() }
+    upViewport()
+  }
+  save_grid("Figure_11_co-detection", W, sum(panel_cm) / 2.54 + 0.2, draw11)
+  caption("Figure_11_co-detection", paste("Figure 11. Virus combinations in co-detection records (151 records from 36 studies):",
+    "dual (126), triple (21) and quadruple (4). Upper bars: number of records with exactly that combination of viruses;",
+    "right bars: number of records containing each virus. Records are as extracted (study-level co-detection reports), not",
+    "individual pigs. TTSuV1/2 were combined as TTSuV and PPV2/6/7 as PPV; rotavirus records labelled GARV are shown as PoRV."))
+  
+  ## =============================================================================================
+  ## Fig 1: PRISMA 2020 flow diagram (grid; same layout as 3_data_analysis/Figure_1_PRISMA.jpg)
+  ## =============================================================================================
+  excl <- c("Sample size <30" = 11, "Study specific to bacteria" = 195, "Not a cross-sectional study" = 85,
+            "Study specific to parasites" = 70, "Details of sample size missing" = 2, "Study outside China" = 8,
+            "Full text not in English" = 10, "No information on sampling location" = 4,
+            "No sample collection period (year, month)" = 9, "Animals other than swine" = 24,
+            "Non-agricultural settings" = 37, "Taiwan, Hong Kong, and Macau" = 3,
+            "Discussions, review articles, and editorials" = 64, "Slaughterhouses or retail" = 8,
+            "Diagnostic evaluation or modelling paper" = 12)
+  incomplete <- c("No province-level prevalence data" = 60, "Slaughterhouse samples" = 13,
+                  "Other inclusion criteria not met (e.g. <30 pigs per dataset or insufficient diagnostic information)" = 18,
+                  "Missing essential data elements" = 30, "Duplicates" = 3)
+  stopifnot(sum(excl) == 542, sum(incomplete) == 124, 6051 - 2792 == 3259, 3259 - 2320 == 939, 939 - 77 == 862,
+            862 - 542 == 320, 320 - 124 == 196, 196 - 37 == 159, 122 + 26 + 11 == 159)
+  
+  draw_prisma <- function() {
+    H <- 10.3; navy <- "#0B2160"; edge <- "#4A6491"; blue <- "#1F4FBF"; red <- "#B22222"
+    grid.newpage()
+    pushViewport(viewport(xscale = c(0, W), yscale = c(H, 0)))
+    lh <- 0.145                                       # line height (in) at 8 pt
+    box <- function(x0, x1, y0, title, items = NULL, col = edge, tcol = blue, lwd = 1.2) {
+      y0 <- unname(y0); lines <- length(items) + 1; y1 <- y0 + 0.16 + lines * lh
+      grid.rect(x = unit((x0 + x1) / 2, "native"), y = unit((y0 + y1) / 2, "native"), width = unit(x1 - x0, "native"),
+                height = unit(y1 - y0, "native"), gp = gpar(col = col, fill = NA, lwd = lwd))
+      grid.text(title, x = unit(x0 + 0.1, "native"), y = unit(y0 + 0.08 + lh / 2, "native"), just = "left",
+                gp = gpar(fontsize = 8, fontface = "bold", col = if (tcol == blue) "black" else tcol))
+      if (length(items)) grid.text(items, x = unit(x0 + 0.25, "native"), y = unit(y0 + 0.08 + lh / 2 + lh * seq_along(items), "native"),
+                                   just = "left", gp = gpar(fontsize = 8))
+      c(y0 = y0, y1 = y1, ym = (y0 + y1) / 2)
+    }
+    arrow_h <- function(x0, x1, y) grid.lines(unit(c(x0, x1), "native"), unit(c(y, y), "native"),
+                                              arrow = arrow(length = unit(0.06, "in"), type = "open"), gp = gpar(col = edge, lwd = 1.2))
+    arrow_v <- function(x, y0, y1, arr = TRUE) grid.lines(unit(c(x, x), "native"), unit(c(y0, y1), "native"),
+                                              arrow = if (arr) arrow(length = unit(0.06, "in"), type = "open") else NULL, gp = gpar(col = edge, lwd = 1.2))
+    band <- function(y0, y1, lab) {
+      grid.rect(x = unit(0.17, "native"), y = unit((y0 + y1) / 2, "native"), width = unit(0.2, "native"),
+                height = unit(y1 - y0, "native"), gp = gpar(fill = navy, col = NA))
+      grid.text(lab, x = unit(0.17, "native"), y = unit((y0 + y1) / 2, "native"), rot = 90,
+                gp = gpar(fontsize = 8, fontface = "bold", col = "white"))
+    }
+    L0 <- 0.42; L1 <- 3.62; R0 <- 3.9; R1 <- 7.0; xc <- (L0 + L1) / 2
+    fmt <- function(x) format(x, big.mark = ",")
+  
+    a  <- box(L0, L1, 0.15, "Records from databases/registers (n = 6,051)",
+              c("PubMed (n = 2,221)", "Embase (n = 1,831)", "Web of Science (n = 1,179)", "CABI (n = 820)"))
+    b  <- box(R0, R1, 0.15, "Records from other sources (n = 0)", c("Citation searching (n = 0)", "Grey literature (n = 0)"))
+    rm <- box(R0, R1, 1.42, "References removed (n = 2,792)",
+              c("Duplicates identified manually (n = 16)", "Duplicates identified by Covidence (n = 2,776)",
+                "Marked as ineligible by automation tools (n = 0)", "Other reasons (n = 0)"))
+    s1 <- box(L0, L1, rm["y1"] + 0.3, "Records screened (n = 3,259)")
+    e1 <- box(R0, R1, s1["y0"], "Records excluded (n = 2,320)")
+    s2 <- box(L0, L1, s1["y1"] + 0.25, "Reports sought for retrieval (n = 939)")
+    e2 <- box(R0, R1, s2["y0"], "Reports not retrieved (n = 77)", "Full text not available (n = 77)")
+    s3 <- box(L0, L1, e2["y1"] + 0.25, "Reports assessed for eligibility (n = 862)")
+    e3 <- box(R0, R1, s3["y0"], "Reports excluded (n = 542)", sprintf("%s (n = %d)", names(excl), excl))
+    s4 <- box(L0, L1, e3["y1"] + 0.3, "Reports assessed for reporting completeness",
+              "and data availability (n = 320)")
+    inc_items <- c("No province-level prevalence data (n = 60)", "Slaughterhouse samples (n = 13)",
+                   "Other inclusion criteria not met, e.g. <30 pigs per", "   dataset or insufficient diagnostic information (n = 18)",
+                   "Missing essential data elements (n = 30)", "Duplicates (n = 3)")
+    e4 <- box(R0, R1, s4["y0"], "Reports excluded due to incomplete data (n = 124)", inc_items)
+    s5 <- box(L0, L1, e4["y1"] + 0.3, "Reports eligible for data extraction (n = 196)")
+    e5 <- box(R0, R1, s5["y0"], "Reports excluded (n = 37)",
+              c("Surveillance with non-independent samples", "   and no co-detection data (n = 37)"))
+    s6 <- box(L0, L1, e5["y1"] + 0.3, "Reports included in synthesis (n = 159)",
+              c("Surveillance studies eligible for meta-analysis (n = 122)", "Descriptive synthesis only (n = 37):",
+                "   Outbreak investigations (n = 26;", "      10 with non-independent samples)",
+                "   Surveillance with non-independent samples (n = 11)"),
+              col = "#C00000", tcol = red, lwd = 1.6)
+  
+    ## connectors
+    join_y <- a["y1"] + 0.18
+    arrow_v((R0 + R1) / 2, b["y1"], join_y, FALSE)
+    grid.lines(unit(c(xc, (R0 + R1) / 2), "native"), unit(c(join_y, join_y), "native"), gp = gpar(col = edge, lwd = 1.2))
+    arrow_v(xc, a["y1"], s1["y0"]); arrow_h(xc, R0, rm["ym"])
+    arrow_h(L1, R0, s1["ym"]); arrow_v(xc, s1["y1"], s2["y0"])
+    arrow_h(L1, R0, s2["ym"]); arrow_v(xc, s2["y1"], s3["y0"])
+    arrow_h(L1, R0, s3["ym"]); arrow_v(xc, s3["y1"], s4["y0"])
+    arrow_v(xc, s4["y1"], s5["y0"]); arrow_h(xc, R0, e4["ym"])
+    arrow_v(xc, s5["y1"], s6["y0"]); arrow_h(xc, R0, e5["ym"])
+    band(0.1, rm["y1"], "Identification"); band(s1["y0"] - 0.05, s4["y1"] + 0.05, "Screening")
+    band(s5["y0"] - 0.05, s6["y1"], "Included")
+    upViewport()
+  }
+  save_grid("Figure_1_PRISMA", W, 10.3, draw_prisma)
+  caption("Figure_1_PRISMA", paste("Figure 1. PRISMA 2020 flow diagram of report identification, screening and inclusion.",
+    "Of 939 reports sought for retrieval, 77 could not be retrieved (full text not available) and 862 were assessed for",
+    "eligibility. Reports passing eligibility were assessed for reporting completeness and data availability (n = 320) before",
+    "data extraction (n = 196). The synthesis included 159 reports: 122 surveillance studies eligible for meta-analysis and",
+    "37 reports summarised descriptively only (26 outbreak investigations, 10 of them with non-independent samples, and",
+    "11 surveillance studies with non-independent samples that reported co-detections). The remaining 37 surveillance",
+    "reports with non-independent samples were excluded."))
+  
+  cat(c("", "==== Part 2 main figures: figures_main_reviewer3.R ====",
+        paste("Run:", format(Sys.time(), "%Y-%m-%d %H:%M:%S %Z")), capture.output(sessionInfo())),
+      file = file.path(dir_stats, "sessionInfo.txt"), sep = "\n", append = TRUE)
+  message("Main figures written to ", dir_fig)
+  
+})
+
